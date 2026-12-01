@@ -49,7 +49,7 @@ The name, student ID, program and year in IDs and certificates come from the Wor
 
 4. Put that address in `RELAY` at the top of `js/ai.js`, then commit the public keys and `RELAY` together.
 
-To use another Gemini Flash model, change `GEMINI_MODEL` in `wrangler.toml`.
+To use another Gemini Flash model, change `GEMINI_MODEL` in `wrangler.toml`. When Gemini answers 429, 500 or 503, the relay tries the same model once more, then `GEMINI_FALLBACK_MODEL`, all inside the app's 8 second limit.
 
 ## Test
 

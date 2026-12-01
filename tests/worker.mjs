@@ -15,13 +15,15 @@ const PHOTOS = {
   get: async (k, type) => kv.has(k) ? (type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer) : null,
   put: async (k, v, o) => { kv.set(k, new Uint8Array(v)); writes.push({ k, ttl: o.expirationTtl }); },
 };
-const env = { ORIGIN, PHOTOS, GEMINI_MODEL: 'flash-test', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
+const env = { ORIGIN, PHOTOS, GEMINI_MODEL: 'flash-test', GEMINI_FALLBACK_MODEL: 'lite-test', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
 
 /* fake Gemini: one event split across two network chunks, then a second event */
-let gemini = { status: 200 }, seen;
+let gemini = { status: 200 }, seen, tried = [];
 globalThis.fetch = async (url, init) => {
   seen = { url, headers: init.headers, body: JSON.parse(init.body) };
-  if (gemini.status !== 200) return new Response('no', { status: gemini.status });
+  tried.push(url.match(/models\/([\w-]+):/)[1]);
+  const status = gemini.sequence ? gemini.sequence.shift() : gemini.status;
+  if (status !== 200) return new Response('no', { status });
   const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\r\n`;
   const first = ev('გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev('ნინო.')];
   return new Response(new ReadableStream({ start(c) { parts.forEach(p => c.enqueue(new TextEncoder().encode(p))); c.close(); } }));
@@ -82,6 +84,14 @@ check('assistant has its own fixed Georgian system prompt, and the question goes
 check('Gemini rate limit passes through as 429, other failures as 502', async () => {
   gemini = { status: 429 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 429);
   gemini = { status: 500 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 502);
+  gemini = { status: 200 };
+});
+check('a busy Gemini is retried once, then the fallback model answers, still streaming', async () => {
+  const ask = async sequence => { gemini = { sequence }; tried = []; const r = await call('/ai', { feature: 'tutor', input: 'x' }); return [r.status, tried.join(' '), await r.text()]; };
+  assert.deepEqual(await ask([503, 200]), [200, 'flash-test flash-test', 'გამარჯობა, ნინო.']);
+  assert.deepEqual(await ask([503, 429, 200]), [200, 'flash-test flash-test lite-test', 'გამარჯობა, ნინო.']);
+  assert.deepEqual(await ask([500, 500, 503]), [502, 'flash-test flash-test lite-test', 'gemini 503']);
+  assert.deepEqual(await ask([400]), [502, 'flash-test', 'gemini 400']);
   gemini = { status: 200 };
 });
 check('student ID: 10 minutes of codes, identity from the relay, choices from the student', async () => {
