@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5">
+<meta name="robots" content="noindex">
+<title>ცნობის შემოწმება, კამპუსი</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{--bg:#f2f3f5;--surface:#fff;--line:#e6e7ea;--ink:#0b0c0e;--ink-2:#4b5059;--ink-3:#686e78;--ok:#16834a;--ok-soft:#e5f4eb;--warn:#a15c07;--warn-soft:#fdf1df;--alert:#d0303c;--alert-soft:#fdecee;--accent:#2457f5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Google Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:480px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600}.mk{width:32px;height:32px;border-radius:10px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:14px}
+.status{margin-top:24px;border-radius:20px;padding:24px;display:grid;justify-items:center;text-align:center;gap:8px}
+.status .ic{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:#fff}.status .ic svg{width:32px;height:32px}
+.status h1{margin:8px 0 0;font-size:24px;line-height:1.25;font-weight:600}.status p{margin:0;color:var(--ink-2)}
+.ok{background:var(--ok-soft)}.ok .ic{background:var(--ok)}.ok h1{color:var(--ok)}
+.warn{background:var(--warn-soft)}.warn .ic{background:var(--warn)}.warn h1{color:var(--warn)}
+.bad{background:var(--alert-soft)}.bad .ic{background:var(--alert)}.bad h1{color:var(--alert)}
+.wait{background:var(--surface)}.wait .ic{background:var(--line)}
+.card{margin-top:16px;background:var(--surface);border-radius:16px;padding:4px 18px}
+.row{display:grid;grid-template-columns:minmax(0,max-content) minmax(min-content,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}
+.row dt{color:var(--ink-3)}.row dd{margin:0;text-align:right;font-weight:500}
+.note{margin-top:16px;font-size:13px;color:var(--ink-3);text-align:center}
+.sig{display:flex;align-items:center;gap:8px;margin-top:16px;background:var(--surface);border-radius:16px;padding:14px 18px;font-size:14px;color:var(--ink-2)}.sig svg{width:18px;height:18px;color:var(--ok);flex:none}
+@keyframes pop{from{transform:scale(.6);opacity:0}}.status .ic{animation:pop .4s cubic-bezier(.2,1.4,.4,1)}
+@media (prefers-reduced-motion:reduce){.status .ic{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="mk" aria-hidden="true">კ</span>კამპუსი</div>
+  <section id="out" class="status wait" aria-live="polite"><div class="ic"></div><h1>მოწმდება</h1><p>ციფრული ხელმოწერა მოწმდება ამ ტელეფონზე.</p></section>
+</main>
+<script>
+/* public key of the issuing university: it can only check signatures, never create them */
+const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "16kua_i0cjsIxh5Obf77MM9hOFwG7G4eNOUwiHEibS0", "y": "EYK4R02_2M-HHUemreNYhomiJs0xIAfu_kV0SiHPUEs"};
+const TYPES = ['სტუდენტის სტატუსის ცნობა', 'ნიშნების ამონაწერი (ტრანსკრიპტი)', 'ჩარიცხვის ცნობა'];
+const PURPOSES = ['სამხედრო აღრიცხვის სამსახურისთვის (გადავადება)', 'ბანკისთვის', 'საელჩოსთვის (ვიზა)', 'დამსაქმებლისთვის', 'სოციალური მომსახურების სააგენტოსთვის'];
+const UNI = 'ჰორიზონტის უნივერსიტეტი';
+const MONTHS = ['იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი', 'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'];
+const ICON = { ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7"/></svg>', bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>', warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>', lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>' };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const day = sec => { const d = new Date(sec * 1000); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const out = document.getElementById('out');
+function show(kind, title, text, rows) {
+  out.className = `status ${kind}`;
+  out.innerHTML = `<div class="ic">${ICON[kind]}</div><h1>${esc(title)}</h1><p>${esc(text)}</p>`;
+  if (rows) out.insertAdjacentHTML('afterend', `<dl class="card">${rows.map(([k, v]) => `<div class="row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><div class="sig">${ICON.lock}<span>ციფრული ხელმოწერა: ${esc(UNI)}, ECDSA P-256. შემოწმდა ამ მოწყობილობაზე.</span></div>`);
+}
+async function check() {
+  const token = decodeURIComponent(location.hash.slice(1));
+  if (!token) return show('warn', 'ცნობა არ არის', 'დაასკანერე QR-კოდი ცნობიდან. ის ავტომატურად გახსნის ამ გვერდს.');
+  if (!window.crypto || !crypto.subtle) return show('warn', 'შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს. გახსენი ბმული სხვა ბრაუზერით.');
+  try {
+    const [p, s] = token.split('.'), data = unb64u(p);
+    const key = await crypto.subtle.importKey('jwk', UNI_PUB, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64u(s), data);
+    if (!ok) throw new Error('signature');
+    const c = JSON.parse(new TextDecoder().decode(data));
+    if (c.k !== 'c') throw new Error('kind');
+    const rows = [['სტუდენტი', c.n], ['სტუდენტის ID', c.s], ['პროგრამა', c.p], ['კურსი', c.y], ['დოკუმენტი', TYPES[c.t] || ''], ['წარსადგენად', PURPOSES[c.u] || c.ut || ''], ['ენა', c.l ? 'ინგლისური' : 'ქართული'], ['ცნობის ნომერი', c.i], ['გაცემის თარიღი', day(c.d)], ['მოქმედებს', `${day(c.x)}-მდე`], ['გამცემი', `${UNI}, რეგისტრაციის სამსახური`]];
+    if (Date.now() / 1000 > c.x) return show('warn', 'ცნობას ვადა გაუვიდა', `ცნობა ნამდვილია, მაგრამ მოქმედებდა ${day(c.x)}-მდე.`, rows);
+    show('ok', 'ცნობა ნამდვილია', `გასცა ${UNI}. მონაცემები ზუსტად ემთხვევა გაცემულ ცნობას.`, rows);
+  } catch {
+    show('bad', 'ცნობა ნამდვილი არ არის', 'ციფრული ხელმოწერა არ ემთხვევა მონაცემებს. დოკუმენტი შეცვლილია ან ყალბია.');
+  }
+}
+check();
+addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>
