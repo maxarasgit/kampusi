@@ -12,7 +12,7 @@ Requests from any origin other than `ORIGIN` are refused, and each IP may make 3
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `/ai` | `{ feature, input }`, input up to 9,000 characters | streamed text; headers `x-cache` and `x-model` |
+| `/ai` | `{ feature, input }`, input up to 9,000 characters, or 40,000 for the long generations (`LONG_FEATURES`) | streamed text; headers `x-cache` and `x-model` |
 | `/sign/id` | `{ id, program, year, gpa?, email?, img? }`, `img` a JPEG of up to 12,000 bytes, base64url | `{ step: 30, tokens: [[window, token], …] }`; with `img` the tokens carry its hash as `h` |
 | `/sign/cert` | `{ i, t, u, ut?, l }` | `{ tok }` |
 | `/sign/att` | `{ c, r }` | `{ step: 10, tokens: [[window, token], …] }` |
@@ -61,6 +61,7 @@ The name, student ID, program and year in IDs and certificates come from the Wor
 - Thinking is off for Gemini 2.5 (`thinkingBudget` 0) and at its minimum for Gemini 3 (`thinkingLevel` `minimal`), because a thinking model spends seconds before its first word. Gemma and other models get no thinking setting, as they reject it.
 - Gemma models take no system instruction, so the feature's prompt goes first in the user text.
 - Every finished answer is cached for 24 hours under a hash of the feature and the input, and later requests stream from the cache. The `x-cache` (`hit` or `miss`) and `x-model` response headers say which.
+- Every `/ai` request refused before a model is tried writes `ai rejected status=413 reason=input-too-long feature=copilot size=40001`: the reason is `origin-<origin>`, `rate-limit`, `body-too-long`, `json`, `feature`, `input`, `input-too-long` or `error-<message>`, and `size` counts the input's characters (the body's when there is no input).
 - Each model attempt writes one line to the log, so `npx wrangler tail` shows `ai feature=copilot model=gemini-3.5-flash status=200 ms=1840 cache=miss`. `status` is the HTTP status, or `timeout`, `empty` or `error`; `mark=` appears when a 429 or 404 marks the model; a cached answer logs `cache=hit`.
 - `GET /models` (from `ORIGIN` only) lists the chain and which models are used up today, busy for a minute or slow for 10 minutes. `pitch.html` shows it.
 
