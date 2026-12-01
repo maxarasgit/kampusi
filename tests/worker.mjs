@@ -91,7 +91,43 @@ check('bad JSON, unknown feature, empty and oversized input are refused', async 
   assert.equal((await call('/ai', { feature: 'free', input: 'x' })).status, 400);
   assert.equal((await call('/ai', { feature: 'tutor', input: '  ' })).status, 400);
   assert.equal((await call('/ai', { feature: 'tutor', input: 'x'.repeat(9001) })).status, 413);
-  assert.equal((await call('/ai', 'x'.repeat(20001))).status, 413);
+  assert.equal((await call('/ai', 'x'.repeat(81001))).status, 413);
+  assert.equal((await call('/sign/att', 'x'.repeat(20001))).status, 413, 'the other routes keep the small body cap');
+});
+const QUICK_FEATURES = ['tutor', 'interview', 'assistant', 'recoReason', 'cvAbout'], LONG_FEATURES = ['copilot', 'abroadLetter', 'jobLetter', 'interviewReview', 'recoLetter'];
+check('input caps: 9,000 characters for quick features, 40,000 for the long generations', async () => {
+  for (const feature of QUICK_FEATURES) {
+    assert.equal((await call('/ai', { feature, input: 'x'.repeat(9000) })).status, 200, feature);
+    assert.equal((await call('/ai', { feature, input: 'x'.repeat(9001) })).status, 413, feature);
+  }
+  for (const feature of LONG_FEATURES) {
+    assert.equal((await call('/ai', { feature, input: 'ა'.repeat(40000) })).status, 200, feature);
+    assert.equal((await call('/ai', { feature, input: 'ა'.repeat(40001) })).status, 413, feature);
+  }
+  assert.equal((await call('/ai', { feature: 'copilot', input: '"'.repeat(40000) })).status, 200, 'a body full of escapes still reaches the input check');
+});
+check('the app trims a transcript under the relay cap, with room for the course details', async () => {
+  const appSrc = fs.readFileSync(new URL('../js/copilot.js', import.meta.url), 'utf8'), relaySrc = fs.readFileSync(new URL('../worker/src/index.js', import.meta.url), 'utf8');
+  const trim = Number(appSrc.match(/LEC_AI_MAX = (\d+)/)[1]), cap = Number(relaySrc.match(/MAX_INPUT_LONG = (\d+)/)[1]);
+  assert.ok(trim <= cap - 1000 && trim > 9000);
+});
+check('every /ai request refused before a model is tried logs a line: reason, feature, size', async () => {
+  const rejected = async (path, body, opts) => { lines.length = 0; const r = await call(path, body, opts); return [r.status, ...lines]; };
+  assert.deepEqual(await rejected('/ai', { feature: 'copilot', input: 'ა'.repeat(40001) }), [413, 'ai rejected status=413 reason=input-too-long feature=copilot size=40001']);
+  assert.deepEqual(await rejected('/ai', { feature: 'tutor', input: 'x'.repeat(9001) }), [413, 'ai rejected status=413 reason=input-too-long feature=tutor size=9001']);
+  assert.deepEqual(await rejected('/ai', { feature: 'free', input: 'x' }), [400, 'ai rejected status=400 reason=feature feature=unknown size=1']);
+  assert.deepEqual(await rejected('/ai', { feature: 'copilot', input: '  ' }), [400, 'ai rejected status=400 reason=input feature=copilot size=2']);
+  assert.deepEqual(await rejected('/ai', 'x'.repeat(81001)), [413, 'ai rejected status=413 reason=body-too-long feature=unknown size=81001']);
+  assert.deepEqual(await rejected('/ai', '{nope'), [400, 'ai rejected status=400 reason=json feature=unknown size=5']);
+  limited = true; const slow = await rejected('/ai', { feature: 'copilot', input: 'x' }); limited = false;
+  assert.equal(slow[0], 429); assert.match(slow[1], /^ai rejected status=429 reason=rate-limit feature=unknown size=\d+$/);
+  const evil = await rejected('/ai', { feature: 'copilot', input: 'x' }, { origin: 'https://evil.example' });
+  assert.equal(evil[0], 403); assert.match(evil[1], /^ai rejected status=403 reason=origin-https:\/\/evil\.example feature=unknown size=\d+$/);
+  assert.deepEqual(await rejected('/sign/att', 'x'.repeat(20001)), [413], 'other routes are not logged as AI');
+  const broken = env.STATE; env.STATE = null;
+  const failed = await rejected('/ai', { feature: 'copilot', input: 'xyz' });
+  assert.equal(failed[0], 500); assert.match(failed[1], /^ai rejected status=500 reason=error-\S+ feature=copilot size=3$/, 'an unexpected error is no longer silent');
+  env.STATE = broken;
 });
 check('AI streams Gemini text with the fixed system prompt and the secret key', async () => {
   const r = await call('/ai', { feature: 'tutor', input: 'კითხვა' });
