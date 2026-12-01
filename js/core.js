@@ -305,7 +305,7 @@ const loadLib = src => loaded[src] ||= new Promise((ok, no) => { const el = docu
 let studentLive = null;
 const studentDb = () => studentLive ||= (async () => {
   if (!LIVE_ON) throw new Error('live off');
-  await loadLib('vendor/supabase.js');
+  await liveWithin(loadLib('vendor/supabase.js'));
   const db = liveDb('student');
   const session = (await liveCall(db.auth.getSession())).session || (await liveCall(db.auth.signInAnonymously())).session;
   return { db, uid: session.user.id };

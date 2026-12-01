@@ -5,14 +5,17 @@ const LIVE_WAIT = 8000; // a silent backend for this long counts as down
 let liveClient = null;
 /* students and staff keep separate sessions, so one laptop can run the kitchen screen and the app side by side */
 const liveDb = who => liveClient ||= supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: `kampusi-${who}` } });
-/* a Supabase request's data; throws on its error or when it takes longer than LIVE_WAIT */
-async function liveCall(request) {
+/* the promise's result, or an error when it takes longer than LIVE_WAIT */
+async function liveWithin(promise) {
   let timer;
-  try {
-    const { data, error } = await Promise.race([request, new Promise((_, no) => { timer = setTimeout(() => no(new Error('live timeout')), LIVE_WAIT); })]);
-    if (error) throw error;
-    return data;
-  } finally { clearTimeout(timer); }
+  try { return await Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error('live timeout')), LIVE_WAIT); })]); }
+  finally { clearTimeout(timer); }
+}
+/* a Supabase request's data; throws on its error or after LIVE_WAIT */
+async function liveCall(request) {
+  const { data, error } = await liveWithin(request);
+  if (error) throw error;
+  return data;
 }
 
 /* ---------- Staff screens: an email and password made in Supabase, plus a row in public.staff for the role ---------- */
