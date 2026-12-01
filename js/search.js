@@ -1,6 +1,6 @@
 /* ---------- Search across everything ---------- */
 const sectionOf = v => HOME[v] ? TAB_DEF.find(x => x[0] === HOME[v])[1] : ['ai', 'inbox', 'dm', 'chat'].includes(v) ? 'ჩატები' : 'პროფილი';
-const PAGES = [['პირადი მენეჯერი', 'chat'], ['კალენდარი', 'calendar'], ['სტუდენტის ბარათი Apple და Google Wallet-ში', 'profile'], ['სასადილო', 'canteen'], ['დოკუმენტები', 'wallet'], ['ცნობა QR-კოდით', 'certNew'], ['ახალი განცხადება', 'appNew'], ['სწავლის საფასური', 'pay'], ['შეთავაზებები და ფასდაკლებები', 'rewards'], ['სამუშაო უნივერსიტეტში', 'work'], ['დაფინანსება და სტიპენდიები', 'funds'], ['სიახლეები', 'news'], ['AI ასისტენტი', 'ai'], ['ჯგუფის გაცვლა', 'swap'], ['არჩევითი საგნები', 'electives'], ['CV', 'cv'], ['ჩატები', 'inbox'], ['შეტყობინებების პარამეტრები', 'notifSettings'], ['კონფიდენციალურობა', 'privacy'], ['უსაფრთხოება', 'security'], ['პირადი ინფორმაცია', 'personal'], ['დახმარება', 'help'], ['სტუდენტური ბლოგი', 'community'], ['გამოწვევები', 'challenges'], ['საზღვარგარეთ', 'abroad']];
+const PAGES = [['პირადი მენეჯერი', 'chat'], ['ლექციის ჩაწერა და შეჯამება', 'copilot'], ['კალენდარი', 'calendar'], ['სტუდენტის ბარათი Apple და Google Wallet-ში', 'profile'], ['სასადილო', 'canteen'], ['დოკუმენტები', 'wallet'], ['ცნობა QR-კოდით', 'certNew'], ['ახალი განცხადება', 'appNew'], ['სწავლის საფასური', 'pay'], ['შეთავაზებები და ფასდაკლებები', 'rewards'], ['სამუშაო უნივერსიტეტში', 'work'], ['დაფინანსება და სტიპენდიები', 'funds'], ['სიახლეები', 'news'], ['AI ასისტენტი', 'ai'], ['ჯგუფის გაცვლა', 'swap'], ['არჩევითი საგნები', 'electives'], ['CV', 'cv'], ['ჩატები', 'inbox'], ['შეტყობინებების პარამეტრები', 'notifSettings'], ['კონფიდენციალურობა', 'privacy'], ['უსაფრთხოება', 'security'], ['პირადი ინფორმაცია', 'personal'], ['დახმარება', 'help'], ['სტუდენტური ბლოგი', 'community'], ['გამოწვევები', 'challenges'], ['საზღვარგარეთ', 'abroad']];
 function searchIndex() {
   const ix = [];
   Object.entries(COURSES).forEach(([k, c]) => ix.push({ g: 'საგნები', t: c.name, sub: `${LECTURERS[c.lect].name}${c.current ? '' : ', დასრულებული'}`, v: c.current ? 'course' : 'grades', id: c.current ? k : '' }));
@@ -8,6 +8,7 @@ function searchIndex() {
   ix.push({ g: 'ადამიანები', t: MANAGER.name, sub: 'პირადი მენეჯერი', v: 'chat' });
   S.exams.forEach(e => ix.push({ g: 'გამოცდები', t: `${COURSES[e.c].name}, ${e.kind}`, sub: `${fmtDate(e.ts)}, ${fmtTime(e.ts)}, ${e.room}`, v: 'course', id: e.c }));
   Object.entries(MATERIALS).forEach(([c, m]) => m.topics.forEach(tp => ix.push({ g: 'სასწავლო მასალა', t: tp.t, sub: `${COURSES[c].name}, ლექცია ${tp.w}`, v: 'tutor', id: c })));
+  S.lectures.forEach(l => ix.push({ g: 'სასწავლო მასალა', t: l.title, sub: `${COURSES[l.c].name}, ლექციის ჩანაწერი`, v: 'lecture', id: l.id }));
   S.dms.forEach(d => ix.push({ g: 'ადამიანები', t: d.who, sub: UNIS[d.uni], v: 'dm', id: d.id }));
   MENTORS.forEach(m => ix.push({ g: 'ადამიანები', t: m.name, sub: m.role, v: 'mentors' }));
   walletDocs().forEach(d => ix.push({ g: 'დოკუმენტები', t: d.t, sub: d.kind, v: d.v, id: d.id || '' }));
