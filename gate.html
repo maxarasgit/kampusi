@@ -88,6 +88,7 @@ const REASON = {
   fake: ['ყალბი ბარათი', 'ციფრული ხელმოწერა ან ფოტო არ ემთხვევა. ეს კოდი უნივერსიტეტს არ შეუქმნია.'],
   old: ['კოდის ვადა გავიდა', 'კოდი წუთზე ძველია. სთხოვე სტუდენტს, გახსნას ბარათი აპში და აჩვენოს ახალი.'],
   used: ['კოდი უკვე გამოყენებულია', 'ამ კოდით აქ უკვე შევიდნენ. სტუდენტმა უნდა აჩვენოს ახალი კოდი აპიდან.'],
+  nophoto: ['ბარათზე ფოტო არ ჩანს', 'შესასვლელთან ბარათს ფოტო სჭირდება. სტუდენტმა აპში, ბარათის პარამეტრებში, ჩართოს ფოტოს ჩვენება.'],
 };
 const ICON = {
   cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
@@ -166,9 +167,9 @@ async function onCode(text) {
   const r = await ID_CHECK.check(token, MAX_AGE), c = r.c || {};
   busy = false;
   const used = st.used[st.gate] ||= {};
-  const why = r.state === 'ok' ? (used[r.sig] ? 'used' : '') : r.state === 'old' ? 'old' : 'fake';
+  const why = r.state === 'ok' ? (!r.ph ? 'nophoto' : used[r.id] ? 'used' : '') : r.state === 'old' ? 'old' : 'fake';
   const e = { g: st.gate, ts: Date.now(), ok: !why, n: c.n || '', s: c.s || '', p: c.p || '', ph: why ? '' : r.ph };
-  if (why) e.why = why; else used[r.sig] = e.ts;
+  if (why) e.why = why; else used[r.id] = e.ts;
   st.log.unshift(e); persist(); drawLog(); show(e);
   last.at = Date.now() + (e.ok ? SHOW_OK : SHOW_BAD);
 }

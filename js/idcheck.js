@@ -21,7 +21,9 @@ const ID_CHECK = (() => {
       if (c.k !== 'i' || typeof c.n !== 'string' || typeof c.d !== 'number') return { state: 'fake' };
       if (c.h && (!ph || b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', unb64u(ph))).slice(0, 12)) !== c.h)) return { state: 'fake' };
       const age = Math.round(Date.now() / 1000 - c.d);
-      return { state: Math.abs(age) > maxAge ? 'old' : 'ok', c, age, sig: s, ph: c.h ? ph : '' };
+      /* id names the signed content, not the signature text: signatures and base64 have more than one valid spelling */
+      const id = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', data)));
+      return { state: Math.abs(age) > maxAge ? 'old' : 'ok', c, age, id, ph: c.h ? ph : '' };
     } catch { return { state: 'fake' }; }
   }
   return { check, photo, fromText };
