@@ -83,6 +83,13 @@ async function attCheck(text, maxAge = 3) {
   const st = S.streak; st.count++; st.best = Math.max(st.best, st.count); st.weekly++;
   if (st.weekly % 5 === 0) { S.xp += 30; notify('კვირის სრული დასწრება: +30 XP', 'rewards'); }
   ui.att = { state: 'ok', rec }; save(); render(); celebrate();
+  sendCheckin(tok);
+}
+/* the lecturer's screen shows the check-in live; the backend reads course, room and time from the signed code itself */
+function sendCheckin(token) {
+  if (!LIVE_ON) return;
+  studentDb().then(({ db }) => liveCall(db.from('checkins').insert({ name: ME.name, token })))
+    .catch(() => toast('ლექტორის ეკრანს ვერ დავუკავშირდი. დასწრება აპში შენახულია.'));
 }
 
 Object.assign(SUB, { scan: vScan });

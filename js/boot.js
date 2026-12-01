@@ -11,6 +11,7 @@ function seedRoomChange() {
 }
 seedRoomChange();
 resumeProblems();
+resumeOrders();
 resumeReco();
 fromHash(); render(); pullToRefresh(); gestures();
 setInterval(() => { const el = document.querySelector('[data-countdown]'); if (el) el.textContent = countdown(nextClass()); }, 30000);

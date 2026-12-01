@@ -1,5 +1,6 @@
 /* ---------- Recommendation letters: the student asks a lecturer, follows the request and downloads the signed letter ----------
-   Requests reach the lecturer's screen, teacher.html, through js/recoapi.js. Without a Supabase project a simulated lecturer answers instead. */
+   Requests reach the lecturer's screen, teacher.html, through js/recoapi.js and the student's session on the live backend (studentDb).
+   When the backend is off or unreachable, a simulated lecturer answers instead, as the canteen kitchen does. */
 const RECO_OPEN = ['sent', 'seen', 'accepted'];
 const RECO_POLL = 4000;
 /* the simulated lecturer: reads the request, accepts it, then hands over the signed letter, this long after it was sent */
@@ -34,7 +35,20 @@ const RECO_SIM_LINK = {
     return row;
   })),
 };
-const recoLink = RECO.live ? RECO : RECO_SIM_LINK;
+const RECO_LIVE_LINK = {
+  send: async r => RECO.send((await studentDb()).db, r),
+  status: async ids => RECO.status((await studentDb()).db, ids),
+};
+/* a request that could not reach the backend is marked sim and stays with the simulated lecturer */
+async function recoSend(r) {
+  try { return { id: await RECO_LIVE_LINK.send(r), sim: false }; }
+  catch { return { id: await RECO_SIM_LINK.send(), sim: true }; }
+}
+/* the state of open requests, each asked of the lecturer it was sent to; one link being down does not hide the other */
+async function recoRows(open) {
+  const asks = [[RECO_LIVE_LINK, open.filter(r => !r.sim)], [RECO_SIM_LINK, open.filter(r => r.sim)]].filter(([, rs]) => rs.length);
+  return (await Promise.allSettled(asks.map(([link, rs]) => link.status(rs.map(r => r.id))))).flatMap(x => x.status === 'fulfilled' ? x.value : []);
+}
 
 function recoApply(r, row) {
   Object.assign(r, { status: row.status, note: row.note, seen: row.seenAt, decided: row.decidedAt, ready: row.readyAt, text: row.text, tok: row.tok });
@@ -50,7 +64,7 @@ async function recoSync() {
   ui.busy.recoSync = true;
   try {
     let changed = false;
-    for (const row of await recoLink.status(open.map(r => r.id))) {
+    for (const row of await recoRows(open)) {
       const r = open.find(x => x.id === row.id);
       if (r && row.status !== r.status) { recoApply(r, row); changed = true; }
     }
@@ -136,9 +150,8 @@ async function recoSubmit() {
   if (recoProblems(d).length) { render(); return; }
   const c = COURSES[d.course], r = { teacher: c.lect, course: d.course, courseName: c.name, purpose: +d.purpose, org: d.org, deadline: d.deadline, reason: d.reason, profile: recoProfile(d.course) };
   ui.busy.recoSend = true; render();
-  try { r.id = await recoLink.send(r); }
-  catch (e) { ui.busy.recoSend = false; render(); toast(e instanceof RECO.RecoError ? e.message : 'მოთხოვნა ვერ გაიგზავნა. სცადე თავიდან.'); return; }
-  Object.assign(r, { status: 'sent', note: '', seen: 0, decided: 0, ready: 0, text: '', tok: '', ts: Date.now() });
+  try { Object.assign(r, await recoSend(r), { status: 'sent', note: '', seen: 0, decided: 0, ready: 0, text: '', tok: '', ts: Date.now() }); }
+  catch { ui.busy.recoSend = false; render(); toast('მოთხოვნა ვერ გაიგზავნა. სცადე თავიდან.'); return; }
   S.reco.unshift(r); ui.recoForm = null; ui.recoCheck = false; ui.busy.recoSend = false; save();
   land('reco', r.id); toast(`მოთხოვნა გაეგზავნა: ${LECTURERS[r.teacher].name}`);
 }

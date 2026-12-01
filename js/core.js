@@ -228,7 +228,7 @@ const TABS = {};
 function navTitle(top) {
   if (!top) return '';
   if (top.v === 'chat') return `<span class="nav-who"><span class="avatar on sm">${esc(initials(MANAGER.name))}</span><span><b>${esc(MANAGER.name)}</b><small>მენეჯერი, ონლაინ</small></span></span>`;
-  if (top.v === 'ai') return `<span class="nav-who"><span class="avatar sm ai">${IC.ai}</span><span><b>AI ასისტენტი</b><small>დებულების მიხედვით</small></span></span>`;
+  if (top.v === 'ai') return `<span class="nav-who"><span class="avatar sm ai">${IC.ai}</span><span><b>AI ასისტენტი</b><small>შენი მონაცემებით და დებულებით</small></span></span>`;
   if (top.v === 'dm') { const d = S.dms.find(x => x.id === top.id); return d ? `<span class="nav-who"><span class="avatar sm">${esc(initials(d.who))}</span><span><b>${esc(d.who)}</b><small>${esc(UNIS[d.uni])}, ვერიფიცირებული</small></span></span>` : ''; }
   if (top.v === 'group') return `<span class="nav-who"><span><b>${esc(COURSES[top.id]?.name || '')}</b><small>საგნის ჩატი</small></span></span>`;
   if (top.v === 'interview' && S.interview) { const j = JOBS.find(x => x.id === S.interview.job); return `<span class="nav-who"><span><b>გასაუბრება</b><small>${esc(j.title)}</small></span></span>`; }
@@ -301,6 +301,15 @@ async function verifyToken(token, jwk) {
 }
 const loaded = {};
 const loadLib = src => loaded[src] ||= new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => { delete loaded[src]; no(new Error(src)); }; document.head.appendChild(el); });
+/* the student's anonymous session on the live backend (js/live.js); rejects when it is off or unreachable, and a later call tries again */
+let studentLive = null;
+const studentDb = () => studentLive ||= (async () => {
+  if (!LIVE_ON) throw new Error('live off');
+  await liveWithin(loadLib('vendor/supabase.js'));
+  const db = liveDb('student');
+  const session = (await liveCall(db.auth.getSession())).session || (await liveCall(db.auth.signInAnonymously())).session;
+  return { db, uid: session.user.id };
+})().catch(e => { studentLive = null; throw e; });
 
 /* ---------- Actions ---------- */
 const A = {

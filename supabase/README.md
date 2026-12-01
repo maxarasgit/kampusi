@@ -1,13 +1,12 @@
 # Recommendation letters on Supabase
 
-Requests travel between the student's app and `teacher.html` through a free Supabase project. The anon key in `js/config.js` is public by design: the tables are closed to it, and the site reaches them only through the functions in `reco.sql`.
+Requests travel between the student's app and `teacher.html` through the same Supabase project as the canteen and check-ins, using the shared client in `js/live.js`. The anon key in `js/config.js` is public by design: the recommendation tables are closed to it, and the site reaches them only through the functions in `reco.sql`. The app polls every 4 seconds while a request is open instead of using realtime, because the tables are not readable by the site.
 
 ## Set up
 
-1. Create a project at supabase.com (free plan).
-2. Open the SQL Editor, paste all of `reco.sql` and run it. The result lists one access code per lecturer. It is shown only this once, so copy the codes and hand each lecturer theirs. To replace a lost code, run `select public.reco_new_code('L1');`.
-3. In Project Settings, API, copy the project URL and the anon (publishable) key into `js/config.js`, then commit.
-4. Lecturers open `teacher.html` and sign in with their code.
+1. Use the project that already runs `setup.sql` (the canteen and check-ins). Its URL and anon key are already in `js/config.js`, so nothing there changes.
+2. Open the SQL Editor, paste all of `reco.sql` and run it. It does not touch `setup.sql`'s tables, and either file can be run first. The result lists one access code per lecturer. It is shown only this once, so copy the codes and hand each lecturer theirs. To replace a lost code, run `select public.reco_new_code('L1');`.
+3. Lecturers open `teacher.html` and sign in with their code.
 
 A free project pauses after a week without use: open it in the dashboard before a demo.
 

@@ -36,7 +36,9 @@ main{max-width:480px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top))
   <div class="brand"><span class="mk" aria-hidden="true">კ</span>კამპუსი</div>
   <section id="out" class="status wait" aria-live="polite"><div class="ic"></div><h1>მოწმდება</h1><p>ციფრული ხელმოწერა მოწმდება ამ ტელეფონზე.</p></section>
 </main>
+<script src="vendor/supabase.js"></script>
 <script src="js/config.js"></script>
+<script src="js/live.js"></script>
 <script src="js/recoapi.js"></script>
 <script>
 /* public key of the issuing university: it can only check signatures, never create them */
@@ -52,8 +54,8 @@ function show(kind, title, text, rows, letter) {
 }
 /* the signed letter's text, kept by the university: shown only if it is exactly the text the signature names */
 async function storedText(c) {
-  if (!RECO.live) return null;
-  try { return await RECO.letter(c.i); } catch { return null; }
+  if (!LIVE_ON) return null;
+  try { return await RECO.letter(liveDb('letter'), c.i); } catch { return null; }
 }
 async function check() {
   const token = decodeURIComponent(location.hash.slice(1));

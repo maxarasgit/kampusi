@@ -1,14 +1,12 @@
 /* ---------- Recommendation letters: the parts the app, teacher.html and letter.html share ----------
-   Loads after js/config.js and js/ai.js (the relay). Live requests go through the functions of supabase/reco.sql; teacher.html and the
-   student's app call the same functions, and the app falls back to a simulated teacher with the same two calls when no project is set. */
+   Loads after js/live.js (the Supabase client, liveCall) and js/ai.js (the relay). Requests go through the functions of supabase/reco.sql,
+   called with the client the page hands in: the student's anonymous session in the app, liveDb() on the staff pages. */
 const RECO = (() => {
   const UNI = 'ჰორიზონტის უნივერსიტეტი', UNI_GEN = 'ჰორიზონტის უნივერსიტეტის';
   const PURPOSES = ['გაცვლითი პროგრამა', 'მაგისტრატურა', 'სამსახური', 'სტიპენდია', 'სტაჟირება'];
   const PURPOSE_FOR = ['გაცვლით პროგრამაში მონაწილეობისთვის', 'მაგისტრატურაში სწავლისთვის', 'სამსახურისთვის', 'სტიპენდიისთვის', 'სტაჟირებისთვის'];
   const MONTHS = ['იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი', 'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'];
   const LIMITS = { org: 80, reason: 1000, note: 300, letter: 4000 }, MIN = { reason: 20, letter: 100 };
-  const live = !!(SUPABASE.url && SUPABASE.key);
-  const WAIT = 8000;
   const MESSAGES = {
     bad_code: 'წვდომის კოდი არასწორია', bad_teacher: 'ლექტორი ვერ მოიძებნა', bad_deadline: 'ვადა არასწორია', too_many: 'დღეში 10 მოთხოვნის გაგზავნა შეიძლება',
     note_needed: 'დაწერე უარის მიზეზი', not_open: 'მოთხოვნა უკვე დამუშავებულია', bad_token: 'ხელმოწერა ვერ დადასტურდა',
@@ -20,17 +18,10 @@ const RECO = (() => {
   const ms = iso => iso ? Date.parse(iso) : 0;
   const TOKEN = /^[\w-]+\.[\w-]+$/;
 
-  async function rpc(name, args) {
-    let res;
-    try {
-      res = await fetch(`${SUPABASE.url}/rest/v1/rpc/${name}`, {
-        method: 'POST', signal: AbortSignal.timeout(WAIT), body: JSON.stringify(args),
-        headers: { 'content-type': 'application/json', apikey: SUPABASE.key, ...(SUPABASE.key.startsWith('eyJ') ? { authorization: `Bearer ${SUPABASE.key}` } : {}) },
-      });
-    } catch { throw new RecoError('offline'); }
-    const body = await res.text();
-    if (!res.ok) { let code = ''; try { code = JSON.parse(body).message; } catch { /* not JSON */ } throw new RecoError(code); }
-    return body ? JSON.parse(body) : null;
+  /* every call goes through the Supabase client of js/live.js, which the page passes in; liveCall bounds it with the live timeout */
+  async function rpc(db, name, args) {
+    try { return await liveCall(db.rpc(name, args)); }
+    catch (e) { throw new RecoError(e.message); }
   }
 
   /* what the teacher sees of a request */
@@ -66,17 +57,17 @@ const RECO = (() => {
   };
 
   return {
-    PURPOSES, PURPOSE_FOR, LIMITS, MIN, live, UNI, RecoError, hash, sign, draft, aiInput, day,
+    PURPOSES, PURPOSE_FOR, LIMITS, MIN, UNI, RecoError, hash, sign, draft, aiInput, day,
     /* the student's two calls: a new request, and the state of the ones still open */
-    send: async r => rpc('reco_send', { p_teacher: r.teacher, p_course: r.course, p_course_name: r.courseName, p_purpose: r.purpose, p_org: r.org, p_deadline: r.deadline, p_reason: r.reason, p_student_id: r.profile.sid, p_profile: r.profile }),
-    status: async ids => (await rpc('reco_status', { p_ids: ids })).map(r => ({ id: r.id, status: r.status, note: r.note || '', seenAt: ms(r.seen_at), decidedAt: ms(r.decided_at), readyAt: ms(r.ready_at), text: r.letter || '', tok: TOKEN.test(r.letter_token) ? r.letter_token : '' })),
+    send: (db, r) => rpc(db, 'reco_send', { p_teacher: r.teacher, p_course: r.course, p_course_name: r.courseName, p_purpose: r.purpose, p_org: r.org, p_deadline: r.deadline, p_reason: r.reason, p_student_id: r.profile.sid, p_profile: r.profile }),
+    status: async (db, ids) => (await rpc(db, 'reco_status', { p_ids: ids })).map(r => ({ id: r.id, status: r.status, note: r.note || '', seenAt: ms(r.seen_at), decidedAt: ms(r.decided_at), readyAt: ms(r.ready_at), text: r.letter || '', tok: TOKEN.test(r.letter_token) ? r.letter_token : '' })),
     /* the teacher's calls, each with the access code */
-    login: code => rpc('reco_login', { p_code: code }).then(rows => rows[0]),
-    inbox: async code => (await rpc('reco_inbox', { p_code: code })).map(fromRow),
-    open: (code, id) => rpc('reco_open', { p_code: code, p_id: id }),
-    decide: (code, id, accept, note) => rpc('reco_decide', { p_code: code, p_id: id, p_accept: accept, p_note: note }),
-    deliver: (code, id, text, tok) => rpc('reco_deliver', { p_code: code, p_id: id, p_text: text, p_token: tok }),
+    login: async (db, code) => (await rpc(db, 'reco_login', { p_code: code }))[0],
+    inbox: async (db, code) => (await rpc(db, 'reco_inbox', { p_code: code })).map(fromRow),
+    open: (db, code, id) => rpc(db, 'reco_open', { p_code: code, p_id: id }),
+    decide: (db, code, id, accept, note) => rpc(db, 'reco_decide', { p_code: code, p_id: id, p_accept: accept, p_note: note }),
+    deliver: (db, code, id, text, tok) => rpc(db, 'reco_deliver', { p_code: code, p_id: id, p_text: text, p_token: tok }),
     /* the public check: the text of a signed letter, or null */
-    letter: async id => (await rpc('reco_letter', { p_id: id }))[0]?.letter || null,
+    letter: async (db, id) => (await rpc(db, 'reco_letter', { p_id: id }))[0]?.letter || null,
   };
 })();

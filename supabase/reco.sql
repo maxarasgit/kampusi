@@ -1,9 +1,11 @@
 -- Kampusi, recommendation letters (Lane G).
--- Run this whole file once in the Supabase SQL Editor (Dashboard, SQL Editor, New query, paste, Run).
+-- Run this whole file once in the Supabase SQL Editor (Dashboard, SQL Editor, New query, paste, Run), in the project that
+-- already has setup.sql. It touches nothing of setup.sql (every name here starts with reco_), so either order works.
 -- Safe to run again: nothing is dropped, and existing teacher codes are kept.
 --
 -- The tables are closed to the public anon key. The site and teacher.html reach them only through the functions below:
---   student: reco_send, reco_status     (the request id, a random UUID, is the student's key to their own request)
+--   student: reco_send, reco_status     (the request id, a random UUID, is the student's key to their own request; the app calls
+--                                        them with its anonymous session, so they are granted to anon and authenticated)
 --   teacher: reco_login, reco_inbox, reco_open, reco_decide, reco_deliver   (every call carries the teacher's access code)
 --   public:  reco_letter                (the signed letter, for letter.html)
 -- The result of the last statement lists one access code per teacher. It is shown only now: copy the codes and give each

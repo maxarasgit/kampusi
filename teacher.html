@@ -13,13 +13,16 @@
 <body>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/supabase.js"></script>
 <script src="js/config.js"></script>
+<script src="js/live.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/recoapi.js"></script>
 <script>
 /* ---------- The lecturer's screen: incoming recommendation requests, an AI draft from the student's record, a signed letter ---------- */
 const POLL = 8000;
 const KEY = 'kampusi.teacher';
+const db = LIVE_ON ? liveDb('teacher') : null;
 const T = { code: '', me: null, list: [], id: '', busy: {}, drafts: {}, error: '' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,7 +42,7 @@ const current = () => T.list.find(r => r.id === T.id);
 const bar = back => `<header class="top${back ? ' nav' : ''}">${back ? `<button class="back" data-a="back" aria-label="უკან: მოთხოვნები">${IC.back}<span class="back-l">მოთხოვნები</span></button>` : '<div class="wordmark"><span class="mk" aria-hidden="true">კ</span>კამპუსი</div>'}${T.me && !back ? '<button class="btn sm ghost" data-a="logout">გასვლა</button>' : ''}</header>`;
 
 function vLogin() {
-  if (!RECO.live) return `${bar()}<main class="main"><h1>ლექტორის ეკრანი</h1><div class="notice">ლექტორის ეკრანი ჯერ ჩართული არ არის. მიმართე უნივერსიტეტის IT სამსახურს.</div></main>`;
+  if (!LIVE_ON) return `${bar()}<main class="main"><h1>ლექტორის ეკრანი</h1><div class="notice">ლექტორის ეკრანი ჯერ ჩართული არ არის. მიმართე უნივერსიტეტის IT სამსახურს.</div></main>`;
   return `${bar()}<main class="main"><h1>ლექტორის ეკრანი</h1><p class="sub">სტუდენტების სარეკომენდაციო მოთხოვნები, ერთ ადგილას. შეიყვანე წვდომის კოდი, რომელიც უნივერსიტეტმა მოგცა.</p>
   <form data-f="login" class="card" novalidate><label for="code">წვდომის კოდი</label><input id="code" name="code" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" ${T.busy.login ? 'readonly' : ''}>
   ${T.error ? `<div class="notice" role="alert">${esc(T.error)}</div>` : ''}<button class="btn block" ${T.busy.login ? 'disabled' : ''}>${T.busy.login ? 'მოწმდება' : 'შესვლა'}</button></form></main>`;
@@ -82,14 +85,14 @@ function render() {
 async function load() {
   if (T.busy.load) return;
   T.busy.load = true;
-  try { T.list = await RECO.inbox(T.code); T.error = ''; }
+  try { T.list = await RECO.inbox(db, T.code); T.error = ''; }
   catch (e) { if (e.code === 'bad_code') return logout(); T.error = 'მოთხოვნები ვერ ჩაიტვირთა. სცადე თავიდან.'; }
   finally { T.busy.load = false; }
   if (!T.busy.draft && !T.busy.send && !T.busy.decide && !T.id) render();
 }
 async function login(code) {
   T.busy.login = true; T.error = ''; render();
-  try { T.me = await RECO.login(code); T.code = code; store.set(code); await load(); }
+  try { T.me = await RECO.login(db, code); T.code = code; store.set(code); await load(); }
   catch (e) { T.error = e.message; }
   T.busy.login = false; render();
 }
@@ -98,14 +101,14 @@ function logout() { store.set(''); Object.assign(T, { code: '', me: null, list: 
 async function openRequest(id) {
   T.id = id; render(); window.scrollTo(0, 0);
   const r = current();
-  if (r.status === 'sent') { try { await RECO.open(T.code, id); r.status = 'seen'; r.seenAt = Date.now(); } catch { /* the student sees it seen on the next open */ } render(); }
+  if (r.status === 'sent') { try { await RECO.open(db, T.code, id); r.status = 'seen'; r.seenAt = Date.now(); } catch { /* the student sees it seen on the next open */ } render(); }
   if (r.status === 'accepted' && !T.drafts[id]) draft();
 }
 async function decide(accept) {
   const r = current(), note = $('note').value.trim();
   if (!accept && !note) { toast('დაწერე უარის მიზეზი'); return; }
   T.busy.decide = true; render();
-  try { await RECO.decide(T.code, r.id, accept, note); Object.assign(r, { status: accept ? 'accepted' : 'declined', note, decidedAt: Date.now() }); }
+  try { await RECO.decide(db, T.code, r.id, accept, note); Object.assign(r, { status: accept ? 'accepted' : 'declined', note, decidedAt: Date.now() }); }
   catch (e) { toast(e.message); }
   T.busy.decide = false; render();
   if (r.status === 'accepted') draft(); else if (r.status === 'declined') toast('უარი გაიგზავნა');
@@ -125,7 +128,7 @@ async function send() {
   T.drafts[r.id] = text; T.busy.send = true; render();
   try {
     const tok = await RECO.sign({ id: r.id, teacher: T.me.id, course: r.course, purpose: r.purpose, org: r.org }, text);
-    await RECO.deliver(T.code, r.id, text, tok);
+    await RECO.deliver(db, T.code, r.id, text, tok);
     Object.assign(r, { status: 'ready', text, readyAt: Date.now() }); toast('წერილი ხელმოწერილია და სტუდენტს გაეგზავნა');
   } catch (e) { fail(e); }
   T.busy.send = false; render();
@@ -145,7 +148,7 @@ setInterval(() => { if (T.me && !T.id && !document.hidden) load(); }, POLL);
 document.addEventListener('visibilitychange', () => { if (T.me && !T.id && !document.hidden) load(); });
 
 render();
-if (RECO.live && store.get()) login(store.get());
+if (LIVE_ON && store.get()) login(store.get());
 </script>
 </body>
 </html>
