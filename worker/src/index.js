@@ -14,6 +14,7 @@ const QUOTA_TZ = 'America/Los_Angeles'; // Gemini's free quota resets at midnigh
 const QUICK = { total: 7500, first: 3500 }, LONG = { total: 25000, first: 10000 };
 const LONG_FEATURES = new Set(['copilot', 'abroadLetter', 'jobLetter', 'interviewReview', 'recoLetter']); // the long generations; every other feature is quick
 const BUSY_PAUSE = 60000; // milliseconds a model that hit a per-minute limit is skipped
+const SLOW_PAUSE = 600000; // milliseconds a model that timed out is skipped
 const ANSWER_TTL = 86400; // seconds an AI answer stays cached
 const MODELS_TTL = 86400, MODELS_RETRY = 3600; // seconds the model list from Google is kept, or the wait after it could not be read
 const REPLAY_CHUNK = 48, REPLAY_GAP = 15; // characters and milliseconds per step when a cached answer streams
@@ -171,10 +172,10 @@ async function listed(env, ctx) {
 }
 const chain = async (env, ctx) => [...new Set([...configured(env), ...await listed(env, ctx)])];
 
-/* models that cannot answer for now, by state: quota (the daily quota is hit), missing (404) or busy (a per-minute limit, until a time).
+/* models that cannot answer for now, by state: quota (the daily quota is hit), missing (404), busy (a per-minute limit) or slow (it timed out); busy and slow end at their `until` time.
    The day is part of the key, so quota and missing end at midnight Pacific. */
 const spentKey = () => `spent:${quotaDay()}`;
-const unavailable = mark => mark && (mark.state !== 'busy' || mark.until > Date.now());
+const unavailable = mark => mark && (mark.until === undefined || mark.until > Date.now());
 const spentToday = async env => await env.STATE.get(spentKey(), 'json') || {};
 const markSpent = async (env, model, mark) => env.STATE.put(spentKey(), JSON.stringify({ ...Object.fromEntries(Object.entries(await spentToday(env)).filter(([, m]) => unavailable(m))), [model]: mark }), { expirationTtl: 2 * 86400 });
 /* Gemini's 429 names the quota it hit: only a per-day quota keeps the model out until midnight Pacific; a per-minute or unreadable one for a minute */
@@ -196,15 +197,16 @@ const logRejected = (status, reason, feature = 'unknown', size = 0) => console.l
 const logTry = (feature, model, status, since, cache = 'miss', mark = '') => console.log(`ai feature=${feature} model=${model} status=${status} ms=${Date.now() - since} cache=${cache}${mark ? ` mark=${mark}` : ''}`);
 
 /* One streaming request to Gemini, by the first model that gives its first words in time. The feature sets the time budgets.
-   A 429 marks the model unavailable for a minute or the day, a 404 for the day; any other failure, an empty answer or a slow start moves on to the next one.
+   A 429 marks the model unavailable for a minute or the day, a 404 for the day, a timeout for 10 minutes; any other failure or an empty answer moves on to the next one.
+   Models marked slow or busy are skipped, unless nothing else is left: then the slow ones are tried anyway.
    Gemma takes no system instruction, so it comes first in the user's text. */
 async function gemini(env, ctx, feature, input) {
   const { total, first } = LONG_FEATURES.has(feature) ? LONG : QUICK, system = FEATURES[feature];
-  const spent = await spentToday(env), started = Date.now();
+  const spent = await spentToday(env), models = await chain(env, ctx), started = Date.now();
+  const ready = models.filter(m => !unavailable(spent[m])), order = ready.length ? ready : models.filter(m => spent[m]?.state === 'slow');
   let failed = 429;
-  for (const model of await chain(env, ctx)) {
+  for (const model of order) {
     const left = total - (Date.now() - started);
-    if (unavailable(spent[model])) continue;
     if (left < 500) break;
     const gemma = model.startsWith('gemma'), think = thinking(model), began = Date.now();
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), Math.min(left, first));
@@ -238,6 +240,11 @@ async function gemini(env, ctx, feature, input) {
     } else {
       if (up && !reader) await up.body?.cancel();
       failed = Number.isInteger(status) ? status : 504;
+      /* only a model that had its full wait is slow: a short wait left at the end of the budget says nothing */
+      if (status === 'timeout' && left >= first) {
+        spent[model] = { state: 'slow', until: Date.now() + SLOW_PAUSE }; mark = 'slow';
+        ctx.waitUntil(markSpent(env, model, spent[model]));
+      }
     }
     logTry(feature, model, status, began, 'miss', mark);
   }

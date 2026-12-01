@@ -105,7 +105,7 @@ const warmRequests = () => [
 ].map(r => ({ ...r, state: 'wait' }));
 
 const WARM_PILL = { wait: ['', 'ელოდება'], run: ['blue', 'იგზავნება'], hit: ['ok', 'ქეშშია'], miss: ['ok', 'შეინახა'], local: ['', 'ლოკალურია'], error: ['bad', 'ვერ მოხერხდა'] };
-const MODEL_PILL = { ready: ['ok', 'მზადაა'], quota: ['warn', 'დღეს ამოწურულია'], busy: ['warn', 'ცოტა ხნით დაკავებულია'], missing: ['bad', 'ვერ მოიძებნა'] };
+const MODEL_PILL = { ready: ['ok', 'მზადაა'], quota: ['warn', 'დღეს ამოწურულია'], busy: ['warn', 'ცოტა ხნით დაკავებულია'], slow: ['warn', 'ნელია'], missing: ['bad', 'ვერ მოიძებნა'] };
 const $ = id => document.getElementById(id);
 let steps = warmRequests();
 
@@ -132,7 +132,7 @@ async function loadModels() {
     const res = await fetch(`${RELAY}/models`, { signal: AbortSignal.timeout(RELAY_WAIT) });
     if (!res.ok) throw new Error(res.status);
     const { models } = await res.json(), ready = models.filter(m => m.state === 'ready').length;
-    $('modelsSub').textContent = `${models.length} მოდელიდან მზადაა ${ready}, დღეს ამოწურულია ${models.filter(m => m.state === 'quota').length}, ცოტა ხნით დაკავებულია ${models.filter(m => m.state === 'busy').length}. კვოტა განახლდება ღამის 12 საათზე ტიხი ოკეანის დროით.`;
+    $('modelsSub').textContent = `${models.length} მოდელიდან მზადაა ${ready}, დღეს ამოწურულია ${models.filter(m => m.state === 'quota').length}, ცოტა ხნით დაკავებულია ${models.filter(m => m.state === 'busy').length}, ნელია ${models.filter(m => m.state === 'slow').length}. კვოტა განახლდება ღამის 12 საათზე ტიხი ოკეანის დროით.`;
     $('models').innerHTML = `<ul>${models.map(m => `<li><span class="name">${esc(m.model)}${m.extra ? '<small>დამატებული სიიდან</small>' : ''}</span><span class="pill ${MODEL_PILL[m.state][0]}">${MODEL_PILL[m.state][1]}</span></li>`).join('')}</ul>`;
   } catch {
     $('modelsSub').textContent = '';
