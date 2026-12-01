@@ -301,6 +301,15 @@ async function verifyToken(token, jwk) {
 }
 const loaded = {};
 const loadLib = src => loaded[src] ||= new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => { delete loaded[src]; no(new Error(src)); }; document.head.appendChild(el); });
+/* the student's anonymous session on the live backend (js/live.js); rejects when it is off or unreachable, and a later call tries again */
+let studentLive = null;
+const studentDb = () => studentLive ||= (async () => {
+  if (!LIVE_ON) throw new Error('live off');
+  await loadLib('vendor/supabase.js');
+  const db = liveDb('student');
+  const session = (await liveCall(db.auth.getSession())).session || (await liveCall(db.auth.signInAnonymously())).session;
+  return { db, uid: session.user.id };
+})().catch(e => { studentLive = null; throw e; });
 
 /* ---------- Actions ---------- */
 const A = {

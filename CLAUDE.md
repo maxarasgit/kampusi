@@ -9,8 +9,10 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
 - `id.html` is the public student ID check, opened from the profile QR.
 - `gate.html` is the entrance scanner for a phone, tablet or laptop at a gate.
 - `js/idcheck.js` holds the student ID token check (`ID_CHECK`) shared by `id.html` and `gate.html`. It is not part of the app's script stack and loads after `js/ai.js`, for `RELAY`. The signed ID token carries only the photo hash `h`; the photo is a small JPEG kept by the relay in KV and checked against `h` by `ID_CHECK.photo()`.
-- `lecturer.html` is the lecturer's attendance screen for a laptop or projector. Its QR changes every 10 seconds.
-- `vendor/` holds the bundled libraries: qrcode, jsQR and jspdf. Load anything not needed at startup with `loadLib()`.
+- `lecturer.html` is the lecturer's attendance screen for a laptop or projector. Its QR changes every 10 seconds. Once a lecturer signs in, real check-ins from the app join the scripted ones, shown only for codes this screen issued.
+- `kitchen.html` is the canteen kitchen screen. Staff sign in, see today's open orders live and move each one along; the student's phone hears every step.
+- `supabase/setup.sql` is the whole database setup for the live backend (tables, row level security, column grants, realtime). Paste it into the Supabase SQL Editor; running it again is safe.
+- `vendor/` holds the bundled libraries: qrcode, jsQR, jspdf and supabase-js. Load anything not needed at startup with `loadLib()`.
 
 ## Non-negotiable rules
 
@@ -34,6 +36,7 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
   - `go(v, id)` pushes a screen and `land(v, id)` sets a tab and screen;
   - the service tiles are registered in `SVC`.
 - `js/cv.js` holds `pdfFlow()` and `exportPdf()`, the page writer and download flow every typeset PDF uses, including the Erasmus+ application in `js/forms.js`.
+- `js/config.js` holds the Supabase project URL and anon key; both empty keeps the canteen and check-ins on their local path. `js/live.js` is shared by `index.html`, `kitchen.html` and `lecturer.html`: `liveDb()`, `liveCall()` (8 second timeout) and the staff sign-in. In the app, `studentDb()` in `js/core.js` loads supabase-js with `loadLib()` and signs the student in anonymously. Staff are Supabase users with a row in `public.staff` (`kitchen` or `lecturer`).
 - The relay in `worker/` signs with ECDSA P-256; the site holds only the public keys and checks tokens with `verifyToken()`. `js/ai.js` holds the relay address and `relay()`, which `ai()`, the student ID, certificates and `lecturer.html` share.
 
 ## Verify before you report

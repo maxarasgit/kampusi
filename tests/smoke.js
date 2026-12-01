@@ -118,7 +118,7 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   // wallet share
   home(); open('wallet'); click('[data-a=shareSheet]'); click('[data-a=shareMake][data-v="7"]'); console.log('share', text().includes('kampusi.ge/v/')); click('[data-a=open][data-v=verify]'); console.log('verify', text().includes('ნამდვილია'));
   // canteen
-  home(); open('canteen'); click('[data-a=cart][data-v="1"]'); click('[data-a=cart][data-v="1"]'); click('[data-a=checkout]'); click('[data-a=orderDo]'); console.log('order', text().includes('A41')); await wait(7300); console.log('order ready', text().includes('მზადაა'));
+  home(); open('canteen'); click('[data-a=cart][data-v="1"]'); click('[data-a=cart][data-v="1"]'); click('[data-a=checkout]'); click('[data-a=orderDo]'); await wait(50); console.log('order', text().includes('A41')); await wait(7300); console.log('order ready', text().includes('მზადაა'));
   // dm
   home(); open('dm', 'dm1'); submit('form[data-f=dm]', { m: 'კი, დაინტერესებული ვარ' }); await wait(2800); console.log('dm reply', doc.querySelectorAll('.bub').length);
   // search

@@ -35,6 +35,52 @@ function vOrder(id) {
   ${o.status === 'ready' ? `<button class="btn block" data-a="orderPicked" data-id="${o.id}">ავიღე</button>` : ''}`;
 }
 
+/* ---------- Kitchen: the live one on kitchen.html through Supabase, or a simulated one when the backend is off or unreachable ---------- */
+const ORDER_FLOW = ['accepted', 'cooking', 'ready', 'picked'];
+/* the order's row from the backend ({ id, no }), or null for the simulated kitchen */
+async function sendOrder(o) {
+  try {
+    const { db } = await studentDb();
+    return await liveCall(db.from('orders').insert({ name: myHandle(), items: o.items.map(x => ({ n: x.n, q: x.q })), pickup: o.pickup }).select('id, no').single());
+  } catch { return null; }
+}
+/* statuses only move forward, so a late or repeated update never takes an order back */
+function orderStep(o, status) {
+  if (!o || ORDER_FLOW.indexOf(status) <= ORDER_FLOW.indexOf(o.status)) return;
+  o.status = status;
+  if (status === 'ready') { notify(`შეკვეთა ${o.no} მზადაა, აიღე დახლთან`, 'order', o.id); buzz(); }
+  save(); render();
+}
+function simulateKitchen(o) {
+  const t = Date.now() - o.ts;
+  setTimeout(() => orderStep(o, 'cooking'), Math.max(0, 2500 - t));
+  setTimeout(() => orderStep(o, 'ready'), Math.max(0, 7000 - t));
+}
+const openLive = () => S.orders.filter(o => o.live && o.status !== 'picked');
+let orderFeed = null;
+/* one channel for the student's own orders; on every (re)subscribe it also reads their current status, for updates missed offline */
+async function watchOrders() {
+  if (orderFeed || !openLive().length) return;
+  orderFeed = 'starting';
+  try {
+    const { db, uid } = await studentDb();
+    const apply = row => orderStep(S.orders.find(o => o.live === row.id), row.status);
+    orderFeed = db.channel('my-orders')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders', filter: `user_id=eq.${uid}` }, p => {
+        apply(p.new);
+        if (!openLive().length) { db.removeChannel(orderFeed); orderFeed = null; }
+      })
+      .subscribe(state => { if (state === 'SUBSCRIBED') liveCall(db.from('orders').select('id, status').in('id', openLive().map(o => o.live))).then(rows => rows.forEach(apply)).catch(() => {}); });
+  } catch {
+    orderFeed = null; setTimeout(watchOrders, 15000);
+  }
+}
+/* after a reload: live orders listen again, simulated ones finish their run */
+function resumeOrders() {
+  S.orders.filter(o => !o.live && o.status !== 'picked').forEach(simulateKitchen);
+  watchOrders();
+}
+
 Object.assign(SUB, { canteen: vCanteen, order: vOrder });
 Object.assign(A, {
   menuCat: el => { ui.menuCat = el.dataset.v; render(); },
@@ -45,12 +91,25 @@ Object.assign(A, {
     <h3>როდის აიღებ</h3><div class="chips-wrap">${slots.map((s2, i) => `<button class="chip${(ui.pickup ?? 0) === i ? ' on' : ''}" data-a="pickup" data-v="${i}">${s2}</button>`).join('')}</div>
     <h3>გადახდა</h3><div class="list"><button class="item" data-a="orderDo" data-v="0"><span class="grow"><span class="t">ბარათით, ${lari(total)}</span><small>Visa, ბოლო ციფრები 4417</small></span><span class="chev" aria-hidden="true">›</span></button>${xpUse ? `<button class="item" data-a="orderDo" data-v="${xpUse}"><span class="grow"><span class="t">${lari(total - xpUse / 20)} და ${xpUse} XP</span><small>20 XP ერთი ლარის ტოლია</small></span><span class="chev" aria-hidden="true">›</span></button>` : ''}</div>`);
     ui.slots = slots;
+    /* sign in now, while the student chooses, so paying waits only for the order itself */
+    if (LIVE_ON) studentDb().catch(() => { /* sendOrder tries again and falls back to the simulated kitchen */ });
   },
   pickup: el => { ui.pickup = +el.dataset.v; document.querySelectorAll('[data-a=pickup]').forEach(b => b.classList.toggle('on', b === el)); },
-  orderDo: el => {
+  orderDo: async el => {
+    if (ui.busy.order) return;
+    ui.busy.order = true;
+    document.querySelectorAll('#sheet [data-a=orderDo]').forEach(b => { b.disabled = true; });
+    el.querySelector('small').textContent = 'იგზავნება სასადილოში';
     const xp = +el.dataset.v, total = cartTotal(), o = { id: uid(), no: `A${41 + S.orders.length}`, items: cartItems().map(x => ({ n: x.m.name, q: x.q, p: x.m.price })), total: total - xp / 20, xp, pickup: ui.slots[ui.pickup ?? 0], status: 'accepted', ts: Date.now() };
+    const row = await sendOrder(o);
+    ui.busy.order = false;
+    if (row) { o.live = row.id; o.no = `A${Number(row.no)}`; }
     S.xp -= xp; S.orders.unshift(o); S.cart = {}; ui.pickup = 0; closeSheet(); save(); go('order', o.id); buzz(); toast(`შეკვეთა ${o.no} მიღებულია`);
-    later(2500, () => { o.status = 'cooking'; }); later(7000, () => { o.status = 'ready'; notify(`შეკვეთა ${o.no} მზადაა, აიღე დახლთან`, 'order', o.id); });
+    if (o.live) watchOrders(); else simulateKitchen(o);
   },
-  orderPicked: el => { const o = S.orders.find(x => x.id === el.dataset.id); o.status = 'picked'; save(); render(); toast('გემრიელად მიირთვი'); },
+  orderPicked: el => {
+    const o = S.orders.find(x => x.id === el.dataset.id); orderStep(o, 'picked'); toast('გემრიელად მიირთვი');
+    /* the kitchen screen can also hand the order out, so a failed update here only leaves it on that screen */
+    if (o.live) studentDb().then(({ db }) => liveCall(db.from('orders').update({ status: 'picked' }).eq('id', o.live))).catch(() => {});
+  },
 });

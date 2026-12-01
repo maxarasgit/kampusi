@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5">
+<meta name="robots" content="noindex">
+<title>სამზარეულო, კამპუსი</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{--bg:#f2f3f5;--surface:#fff;--fill:#f1f2f4;--line:#e6e7ea;--ink:#0b0c0e;--ink-2:#4b5059;--ink-3:#686e78;--accent:#2457f5;--accent-soft:#eaf0ff;--ok:#16834a;--ok-soft:#e5f4eb;--warn:#a35a00;--warn-soft:#fdf1e1;--alert:#dc2f35;--alert-soft:#fdeced}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Google Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+.app{max-width:1400px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));display:grid;gap:16px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;margin-right:auto}.mk{width:32px;height:32px;border-radius:10px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:14px}
+.brand small{display:block;font-weight:400;font-size:13px;color:var(--ink-3);line-height:1.2}
+.clock{font-size:15px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;font-size:14px;font-weight:500;background:var(--fill);color:var(--ink-2)}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--alert-soft);color:var(--alert)}
+.link{border:0;background:none;color:var(--accent);font-weight:500;cursor:pointer;padding:6px 4px}
+.board{display:grid;gap:16px;align-items:start}
+@media (min-width:900px){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.col{display:grid;gap:10px;align-content:start}
+.col h2{margin:0;font-size:15px;font-weight:600;color:var(--ink-2);display:flex;align-items:center;gap:8px}
+.col h2 b{min-width:26px;height:26px;padding:0 8px;border-radius:999px;background:var(--surface);display:inline-grid;place-items:center;font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.ticket{background:var(--surface);border-radius:18px;padding:16px;display:grid;gap:10px}
+/* only a new order animates: the board redraws every 30 seconds for the ages */
+.ticket.fresh{box-shadow:0 0 0 2px var(--accent);animation:in .35s ease-out,glow 2.4s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+@keyframes glow{from{box-shadow:0 0 0 6px var(--accent-soft),0 0 0 2px var(--accent)}}
+.ticket .top{display:flex;align-items:baseline;gap:10px}
+.ticket .no{font-size:30px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.ticket .who{color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ticket .age{margin-left:auto;color:var(--ink-3);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ticket .age.late{color:var(--alert);font-weight:500}
+.ticket ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.ticket li{display:flex;gap:10px;font-size:17px}.ticket li b{min-width:28px;font-variant-numeric:tabular-nums}
+.ticket .when{font-size:14px;color:var(--ink-3)}
+.btn{border:0;border-radius:14px;padding:12px 18px;background:var(--ink);color:#fff;font-weight:600;cursor:pointer}
+.btn.ok{background:var(--ok)}.btn.soft{background:var(--fill);color:var(--ink)}
+.btn:disabled{opacity:.55;cursor:default}
+.empty{background:var(--surface);border-radius:18px;padding:22px 16px;text-align:center;color:var(--ink-3);font-size:15px}
+.err,.panel .err{color:var(--alert);font-size:14px;margin:0}
+.panel{max-width:420px;width:100%;margin:8vh auto 0;background:var(--surface);border-radius:22px;padding:28px 24px;display:grid;gap:14px}
+.panel h1{margin:0;font-size:24px;line-height:1.25;font-weight:600}.panel p{margin:0;color:var(--ink-2)}
+.panel label{display:grid;gap:6px;font-size:14px;color:var(--ink-2)}
+.panel input{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px}
+.panel input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+.foot{color:var(--ink-3);font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){.ticket.fresh{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><span class="mk" aria-hidden="true">კ</span><span>კამპუსი<small>სასადილო, სამზარეულოს ეკრანი</small></span></div>
+    <span class="clock" id="clock"></span>
+    <span id="net" role="status"></span>
+    <button class="link" id="out" hidden>გასვლა</button>
+  </header>
+  <main id="main" aria-live="polite"></main>
+</div>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/live.js"></script>
+<script>
+/* The kitchen sees every open order placed in the app today, moves it along, and the student's phone hears each step */
+const COLS = [['accepted', 'ახალი', 'დაწყება', ''], ['cooking', 'მზადდება', 'მზადაა', 'ok'], ['ready', 'მზადაა, ელოდება', 'გაიცა', 'soft']];
+const FLOW = ['accepted', 'cooking', 'ready', 'picked'];
+const EMPTY = { accepted: 'ახალი შეკვეთა ჯერ არ არის. აპიდან გაგზავნილი შეკვეთა აქ მაშინვე გამოჩნდება.', cooking: 'ახლა არაფერი მზადდება.', ready: 'გასაცემი შეკვეთა არ არის.' };
+const LATE = 15 * 60e3;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hhmm = ts => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+
+let db = null, feed = null, online = false, failed = '';
+const orders = new Map(), fresh = new Set(), busy = new Set();
+
+/* ---------- Board ---------- */
+function ticket(o) {
+  const [, , label, tone] = COLS.find(c => c[0] === o.status), age = Date.now() - Date.parse(o.created_at);
+  return `<article class="ticket${fresh.has(o.id) ? ' fresh' : ''}"><div class="top"><span class="no">A${esc(o.no)}</span><span class="who">${esc(o.name)}</span><span class="age${age > LATE && o.status !== 'ready' ? ' late' : ''}">${Math.max(0, Math.floor(age / 60e3))} წთ</span></div>
+  <ul>${o.items.map(x => `<li><b>${esc(x.q)}×</b><span>${esc(x.n)}</span></li>`).join('')}</ul><span class="when">აიღებს: ${esc(o.pickup)}, შეკვეთილია ${hhmm(o.created_at)}</span>
+  <button class="btn ${tone}" data-id="${esc(o.id)}"${busy.has(o.id) ? ' disabled' : ''}>${label}</button></article>`;
+}
+function drawBoard() {
+  const all = [...orders.values()].sort((a, b) => a.no - b.no);
+  $('main').innerHTML = `${failed ? `<p class="err" role="alert">${esc(failed)}</p>` : ''}<div class="board">${COLS.map(([st, title]) => { const list = all.filter(o => o.status === st); return `<section class="col" aria-label="${esc(title)}"><h2>${esc(title)}<b>${list.length}</b></h2>${list.length ? list.map(ticket).join('') : `<div class="empty">${EMPTY[st]}</div>`}</section>`; }).join('')}</div>`;
+}
+function drawNet() {
+  $('net').className = `pill ${online ? 'ok' : 'bad'}`;
+  $('net').textContent = online ? 'ონლაინ' : 'კავშირი გაწყდა, ვცდილობ ხელახლა';
+}
+$('main').onclick = e => { const b = e.target.closest('button[data-id]'); if (b) advance(b.dataset.id); };
+
+/* ---------- Orders ---------- */
+function put(o) {
+  const had = orders.get(o.id);
+  if (had && FLOW.indexOf(o.status) < FLOW.indexOf(had.status)) return;
+  if (o.status === 'picked') orders.delete(o.id); else orders.set(o.id, o);
+}
+async function loadOpen() {
+  const rows = await liveCall(db.from('orders').select('id, no, name, items, pickup, status, created_at').neq('status', 'picked').gte('created_at', startOfDay()).order('no'));
+  orders.clear(); rows.forEach(put); drawBoard();
+}
+async function advance(id) {
+  const o = orders.get(id); if (!o || busy.has(id)) return;
+  const next = FLOW[FLOW.indexOf(o.status) + 1];
+  busy.add(id); fresh.delete(id); failed = ''; drawBoard();
+  try { put(await liveCall(db.from('orders').update({ status: next }).eq('id', id).select('id, no, name, items, pickup, status, created_at').single())); }
+  catch { failed = `შეკვეთა A${o.no} ვერ განახლდა. შეამოწმე ინტერნეტი და სცადე თავიდან.`; }
+  busy.delete(id); drawBoard();
+}
+let audio;
+function chime() {
+  try {
+    audio ||= new AudioContext(); audio.resume();
+    [[660, 0], [990, .14]].forEach(([f, t]) => {
+      const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + t;
+      o.frequency.value = f; g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.25, at + .01); g.gain.exponentialRampToValueAtTime(.0001, at + .3);
+      o.connect(g).connect(audio.destination); o.start(at); o.stop(at + .32);
+    });
+  } catch { /* no audio */ }
+}
+function listen() {
+  feed = db.channel('kitchen')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, p => {
+      if (p.eventType === 'INSERT') { fresh.add(p.new.id); chime(); setTimeout(() => { fresh.delete(p.new.id); drawBoard(); }, 8000); }
+      if (p.new?.id) { put(p.new); drawBoard(); }
+    })
+    /* every (re)subscribe reloads the board, so nothing placed while the connection was down is missed */
+    .subscribe(state => {
+      online = state === 'SUBSCRIBED'; drawNet();
+      if (online) loadOpen().catch(() => { failed = 'შეკვეთები ვერ ჩაიტვირთა. ეკრანი თავად სცდის ხელახლა.'; drawBoard(); });
+    });
+}
+
+/* ---------- Sign-in ---------- */
+function drawSignIn(msg = '', email = '') {
+  $('out').hidden = true; $('net').hidden = true;
+  $('main').innerHTML = `<form class="panel" id="signin"><h1>სამზარეულოს ეკრანი</h1><p>შედი სასადილოს თანამშრომლის ანგარიშით.</p>
+  <label>ელფოსტა<input name="email" type="email" autocomplete="username" value="${esc(email)}" required></label><label>პაროლი<input name="password" type="password" autocomplete="current-password" required></label>
+  ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}<button class="btn">შესვლა</button></form>`;
+  $('signin').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'მოწმდება';
+    try { await staffSignIn(f.email.value.trim(), f.password.value, 'kitchen'); start(); }
+    catch (err) { drawSignIn(err.message, f.email.value.trim()); }
+  };
+  $('signin')[email ? 'password' : 'email'].focus();
+}
+function start() {
+  $('out').hidden = false; $('net').hidden = false; online = false; drawNet(); drawBoard(); listen();
+}
+$('out').onclick = async () => {
+  if (feed) { await db.removeChannel(feed); feed = null; }
+  await db.auth.signOut(); orders.clear(); drawSignIn();
+};
+
+const tick = () => { $('clock').textContent = hhmm(Date.now()); if (feed) drawBoard(); };
+tick(); setInterval(tick, 30e3);
+if (!LIVE_ON) {
+  $('main').innerHTML = '<div class="panel"><h1>სამზარეულოს ეკრანი არ არის დაკავშირებული</h1><p>შეკვეთების მისაღებად js/config.js ფაილში უნდა ჩაიწეროს Supabase-ის პროექტის მისამართი და საჯარო გასაღები. მანამდე სტუდენტის აპი სამზარეულოს თავად ასიმულირებს.</p></div>';
+} else {
+  db = liveDb('staff');
+  staffHas('kitchen').then(ok => ok ? start() : drawSignIn()).catch(() => drawSignIn('სერვერს ვერ დავუკავშირდი. შეამოწმე ინტერნეტი და სცადე თავიდან.'));
+}
+</script>
+</body>
+</html>
