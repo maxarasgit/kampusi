@@ -69,7 +69,7 @@ async function attCheck(text, maxAge = 3) {
   ui.att = { state: 'busy' }; render();
   const tok = (text.match(/[#&]a=([\w.-]+)/) || [])[1];
   if (!tok) return attFail('ეს დასწრების კოდი არ არის', 'დაასკანერე QR-კოდი ლექტორის ეკრანიდან.');
-  if (!canSign()) return attFail('შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს.');
+  if (!canVerify()) return attFail('შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს.');
   const o = await verifyToken(tok, ATT_PUB);
   if (!o || o.k !== 'a') return attFail('კოდი ნამდვილი არ არის', 'ციფრული ხელმოწერა არ ემთხვევა. ეს კოდი უნივერსიტეტის სისტემას არ შეუქმნია.');
   if (Math.abs(Math.floor(Date.now() / ATT_STEP) - o.t) > maxAge) return attFail('კოდი ძველია', 'ლექტორის ეკრანზე კოდი ყოველ 10 წამში იცვლება. დაასკანერე ის, რაც ახლა ჩანს.');

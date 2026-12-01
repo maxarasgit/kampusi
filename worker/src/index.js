@@ -1,0 +1,121 @@
+/* Kampusi relay: forwards AI prompts to Gemini on the free tier and signs certificates, student IDs and attendance codes.
+   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL. Binding: LIMITER. */
+
+const MAX_BODY = 12000; // characters in one request
+const MAX_INPUT = 9000; // characters of feature input sent to the model
+const BATCH = 600; // seconds of codes signed ahead, so the QR keeps changing offline
+const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attendance code
+const CERT_DAYS = 90;
+
+/* the one student of the pitch. A real deployment reads this from the university's records after the student signs in. */
+const STUDENT = { n: 'ნინო ბერიძე', s: 'HZ-2023-0417', p: 'კომპიუტერული მეცნიერება', y: 'III კურსი' };
+/* lectures shown on lecturer.html, with their rooms */
+const ROOMS = { CS320: '105', CS301: '204', CS305: '301', ENG202: '118' };
+const CERT_TYPES = 3, PURPOSES = 5; // lengths of the lists in the app and verify.html
+
+/* fixed system prompt per feature: the app sends only the data */
+const NO_DASH = 'არ გამოიყენო ტირე.';
+const FEATURES = {
+  tutor: `შენ ხარ AI რეპეტიტორი. უპასუხე მხოლოდ მოცემული ლექციების მიხედვით, ქართულად, 2 ან 3 წინადადებით, სტუდენტს მიმართე „შენ“-ით. ${NO_DASH} თუ პასუხი მასალაში არ არის, ასე თქვი.
+დააბრუნე მხოლოდ JSON: {"answer":"...","source":"ლექცია N, თემა"}`,
+  jobLetter: `დაწერე მოკლე სამოტივაციო წერილი ქართულად (დაახლოებით 150 სიტყვა) ვაკანსიისთვის. გამოიყენე მხოლოდ მოცემული ფაქტები, არაფერი გამოიგონო. ${NO_DASH} დააბრუნე მხოლოდ წერილის ტექსტი.`,
+  interview: `შენ ხარ დამსაქმებელი და ატარებ გასაუბრებას მოცემულ პოზიციაზე. დასვი მხოლოდ შემდეგი, ერთი კითხვა ქართულად, წინა პასუხის გათვალისწინებით. ${NO_DASH} დააბრუნე მხოლოდ კითხვა.`,
+  interviewReview: `შენ ხარ დამსაქმებელი, რომელმაც ჩაატარა გასაუბრება მოცემულ პოზიციაზე. ქართულად მიეცი კანდიდატს შეფასება 10-დან, 2 ძლიერი მხარე და 2 კონკრეტული რჩევა. მოკლედ. ${NO_DASH}`,
+  abroadLetter: `დაწერე სამოტივაციო წერილი ქართულად (დაახლოებით 150 სიტყვა) გაცვლითი პროგრამისთვის. გამოიყენე მხოლოდ მოცემული ფაქტები, არაფერი გამოიგონო. ${NO_DASH} დააბრუნე მხოლოდ წერილის ტექსტი.`,
+  assistant: `შენ ხარ „კამპუსი“-ს AI ასისტენტი, ჰორიზონტის უნივერსიტეტში. უპასუხე ქართულად, 2 ან 3 წინადადებით, მხოლოდ დებულების მიხედვით. ${NO_DASH} თუ პასუხი დებულებაში არ არის, თქვი, რომ საკითხს მენეჯერს გადასცემ.`,
+  cvAbout: `დაწერე სტუდენტის CV-ს „ჩემ შესახებ“ ნაწილი ქართულად, პირველ პირში, 3 წინადადებით. ${NO_DASH} გამოიყენე მხოლოდ მოცემული მონაცემები. მხოლოდ ტექსტი დააბრუნე.`,
+};
+
+const b64u = bytes => { let s = ''; new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const keys = {};
+const signer = (env, name) => keys[name] ||= crypto.subtle.importKey('jwk', JSON.parse(env[name]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+async function sign(key, obj) {
+  const data = new TextEncoder().encode(JSON.stringify(obj));
+  return `${b64u(data)}.${b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, data))}`;
+}
+/* one token per time window, from the current window to BATCH seconds ahead */
+async function batch(key, step, make) {
+  const now = Math.floor(Date.now() / 1000 / step), tokens = [];
+  for (let w = now; w <= now + BATCH / step; w++) tokens.push([w, await sign(key, make(w))]);
+  return { step, tokens };
+}
+
+class Refusal extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const need = (ok, msg) => { if (!ok) throw new Refusal(400, msg); };
+
+const ROUTES = {
+  /* student ID: identity comes from the record here; the student only chooses what to show */
+  '/sign/id': async (b, env) => {
+    need(b.gpa === undefined || /^[0-4]\.\d\d$/.test(b.gpa), 'gpa');
+    need(b.email === undefined || (typeof b.email === 'string' && b.email.length <= 80 && /^[^\s@]+@[^\s@]+$/.test(b.email)), 'email');
+    need(b.h === undefined || /^[\w-]{16}$/.test(b.h), 'photo hash');
+    const base = { k: 'i', n: STUDENT.n };
+    if (b.id) base.s = STUDENT.s; if (b.program) base.p = STUDENT.p; if (b.year) base.y = STUDENT.y;
+    if (b.gpa) base.g = b.gpa; if (b.email) base.e = b.email; if (b.h) base.h = b.h;
+    return batch(await signer(env, 'UNI_KEY'), ID_STEP, w => ({ ...base, d: w * ID_STEP }));
+  },
+  /* certificate: signed once, on issue, valid for CERT_DAYS */
+  '/sign/cert': async (b, env) => {
+    need(typeof b.i === 'string' && /^[A-Z]{2}-\d{4}-\d{6}$/.test(b.i), 'number');
+    need(Number.isInteger(b.t) && b.t >= 0 && b.t < CERT_TYPES, 'type');
+    need(Number.isInteger(b.u) && b.u >= -1 && b.u < PURPOSES, 'purpose');
+    need(b.u >= 0 || (typeof b.ut === 'string' && b.ut.length > 0 && b.ut.length <= 120), 'purpose text');
+    need(b.l === 0 || b.l === 1, 'language');
+    const d = Math.floor(Date.now() / 1000);
+    return { tok: await sign(await signer(env, 'UNI_KEY'), { k: 'c', i: b.i, t: b.t, u: b.u, ...(b.u < 0 ? { ut: b.ut } : {}), l: b.l, ...STUDENT, d, x: d + CERT_DAYS * 86400 }) };
+  },
+  /* attendance: only the lectures and rooms of lecturer.html */
+  '/sign/att': async (b, env) => {
+    need(ROOMS[b.c] !== undefined && ROOMS[b.c] === b.r, 'lecture');
+    return batch(await signer(env, 'ATT_KEY'), ATT_STEP, t => ({ k: 'a', c: b.c, r: b.r, t }));
+  },
+  /* AI: streams plain text as Gemini writes it */
+  '/ai': async (b, env, cors) => {
+    need(Object.hasOwn(FEATURES, b.feature), 'feature');
+    need(typeof b.input === 'string' && b.input.trim().length > 0, 'input');
+    if (b.input.length > MAX_INPUT) throw new Refusal(413, 'input too long');
+    const up = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:streamGenerateContent?alt=sse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+      body: JSON.stringify({ system_instruction: { parts: [{ text: FEATURES[b.feature] }] }, contents: [{ role: 'user', parts: [{ text: b.input }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }),
+    });
+    if (!up.ok || !up.body) throw new Refusal(up.status === 429 ? 429 : 502, `gemini ${up.status}`);
+    return new Response(up.body.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+  },
+};
+
+/* Gemini server-sent events in, the answer's text out */
+function sseText() {
+  let buf = '';
+  const emit = (line, ctl) => {
+    if (!line.startsWith('data:')) return;
+    try { const parts = JSON.parse(line.slice(5)).candidates?.[0]?.content?.parts || []; const t = parts.filter(p => !p.thought).map(p => p.text || '').join(''); if (t) ctl.enqueue(t); } catch { /* keep-alive or partial line */ }
+  };
+  return new TransformStream({
+    transform(chunk, ctl) { buf += chunk; const lines = buf.split(/\r?\n/); buf = lines.pop(); lines.forEach(l => emit(l, ctl)); },
+    flush(ctl) { emit(buf, ctl); },
+  });
+}
+
+export default {
+  async fetch(req, env) {
+    const origin = req.headers.get('origin');
+    if (origin !== env.ORIGIN) return new Response('forbidden', { status: 403 });
+    const cors = { 'access-control-allow-origin': env.ORIGIN, vary: 'origin' };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+    const route = ROUTES[new URL(req.url).pathname];
+    if (req.method !== 'POST' || !route) return new Response('not found', { status: 404, headers: cors });
+    const ip = req.headers.get('cf-connecting-ip') || 'unknown';
+    if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) return new Response('slow down', { status: 429, headers: cors });
+    try {
+      const text = await req.text();
+      if (text.length > MAX_BODY) throw new Refusal(413, 'body too long');
+      let body; try { body = JSON.parse(text); } catch { throw new Refusal(400, 'json'); }
+      need(body && typeof body === 'object', 'json');
+      const out = await route(body, env, cors);
+      return out instanceof Response ? out : Response.json(out, { headers: { ...cors, 'cache-control': 'no-store' } });
+    } catch (e) {
+      return new Response(e instanceof Refusal ? e.message : 'error', { status: e instanceof Refusal ? e.status : 500, headers: cors });
+    }
+  },
+};

@@ -1,0 +1,14 @@
+name = "kampusi-relay"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+ORIGIN = "https://maxarasgit.github.io"
+# any Gemini Flash model on the free tier; the alias follows Google's newest Flash
+GEMINI_MODEL = "gemini-flash-latest"
+
+# per-IP limit: 30 requests a minute
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

@@ -121,8 +121,8 @@ async function askAI(q) {
   S.ai.push({ from: 'me', text: q }); ui.busy.ai = true; save(); render();
   let r = aiReply(q);
   if (r.handoff && !r.source) {
-    const res = await ask(`შენ ხარ „${CONFIG.app}“-ის AI ასისტენტი, ${CONFIG.uniIn}. უპასუხე ქართულად, 2 ან 3 წინადადებით, მხოლოდ დებულების მიხედვით. არ გამოიყენო ტირე. თუ პასუხი დებულებაში არ არის, თქვი, რომ საკითხს მენეჯერს გადასცემ.\nდებულება:\n${REGULATIONS}\nსტუდენტი: ${ME.name}, ${ME.year}, GPA ${gpa().toFixed(2)}.\nკითხვა: ${q}`, () => '');
-    if (res.ai && res.text) r = { text: res.text, handoff: /მენეჯერ/.test(res.text) };
+    const text = await ai('assistant', `დებულება:\n${REGULATIONS}\nსტუდენტი: ${ME.name}, ${ME.year}, GPA ${gpa().toFixed(2)}.\nკითხვა: ${q}`, () => '');
+    if (text) r = { text, handoff: /მენეჯერ/.test(text) };
   }
   setTimeout(() => { ui.busy.ai = false; S.ai.push({ from: 'ai', q, ...r, card: r.card && { ...r.card, state: 'pending' } }); save(); streamLast(); }, 650 + Math.min(900, q.length * 12));
 }
@@ -132,7 +132,7 @@ function aiDo(i, ok) {
   const p = c.params; let done;
   if (c.kind === 'cert') {
     const type = CERT_TYPES.find(t => t.id === p.type), cert = { id: uid(), type: type.id, typeName: type.name, purpose: p.purpose, lang: p.lang, code: `${CONFIG.uniShort}-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`, ts: Date.now(), status: 'processing' };
-    S.certs.unshift(cert); later(2200, () => { cert.status = 'ready'; notify(`${cert.typeName} მზადაა`, 'cert', cert.id); celebrate(); });
+    S.certs.unshift(cert); certToken(cert); later(2200, () => { cert.status = 'ready'; notify(`${cert.typeName} მზადაა`, 'cert', cert.id); celebrate(); });
     done = { text: `შევუკვეთე. ${type.name} 2 წამში მზად იქნება, მზადობისას შეგატყობინებ. ნომერი ${cert.code}.`, link: { t: 'ცნობის გახსნა', v: 'cert', id: cert.id } };
   } else if (c.kind === 'consult') {
     S.consults[p.c] = true; done = { text: `ჩაგწერე: ${COURSES[p.c].consult}. კალენდარშიც დაგიმატე და დღით ადრე შეგახსენებ.`, link: { t: 'კალენდარი', v: 'calendar' } };

@@ -53,7 +53,7 @@ function vJob(id) {
   return backBar(j.title) + `<p class="sub">${esc(j.org)}</p><div class="card"><dl class="kv"><dt>ფორმატი</dt><dd>${esc(j.mode)}</dd><dt>ანაზღაურება</dt><dd>${esc(j.pay)}</dd>${j.deadline ? `<dt>ვადა</dt><dd>${fmtDate(j.deadline)}</dd>` : ''}${j.slots.length ? `<dt>საათები</dt><dd>${j.slots.map(s => `${WD[s.day]} ${s.start}, ${dur(s.start, s.end)}`).join('<br>')}</dd>` : ''}</dl>
   ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ''}</div>
   ${j.real ? `<a class="btn block" href="${esc(j.url)}" target="_blank" rel="noopener">ოფიციალური გვერდი</a>` : `
-  ${draft ? `<div class="card"><div class="row between"><h3>სამოტივაციო წერილი</h3>${aiTag(draft.ai)}</div><textarea id="draftText" class="tall">${esc(draft.text)}</textarea></div>` : ''}
+  ${draft ? `<div class="card"><div class="row between"><h3>სამოტივაციო წერილი</h3>${aiTag()}</div><textarea id="draftText" class="tall">${esc(draft.text)}</textarea></div>` : ''}
   <div class="grid2"><button class="btn ghost" data-a="jobDraft" data-id="${id}" ${ui.busy.job ? 'disabled' : ''}>${ui.busy.job ? 'AI წერს' : draft ? 'თავიდან დაწერა' : 'AI წერილი'}</button><button class="btn" data-a="jobApply" data-id="${id}" ${S.applied[id] ? 'disabled' : ''}>${S.applied[id] ? 'გაგზავნილია' : 'განაცხადი'}</button></div>`}`;
 }
 function vInterview() {
@@ -76,10 +76,9 @@ async function jobDraft(id) {
   const j = JOBS.find(x => x.id === id); if (!j || ui.busy.job) return;
   ui.busy.job = true; render();
   const fallback = () => `პატივცემულო ${j.org.replace(/ \(.+\)/, '')}-ის გუნდო,\n\nგიგზავნით განაცხადს პოზიციაზე „${j.title}“. ვარ ${ME.name}, ${ME.program}-ის ${ME.year}-ის სტუდენტი (GPA ${gpa().toFixed(2)}).\n\nუნივერსიტეტის მიერ დადასტურებული მაქვს: ${skills().slice(0, 5).map(s => `${s.name} (${s.level})`).join(', ')}. მონაცემთა ბაზებში მიღებული A მაძლევს მყარ საფუძველს SQL-სა და მონაცემთა მოდელირებაში.\n\nჩემი სასწავლო ცხრილი სრულად თავსებადია ამ პოზიციის გრაფიკთან. მოხარული ვიქნები, გასაუბრებაზე დეტალურად მოგიყვეთ ჩემი პროექტების შესახებ.\n\nპატივისცემით,\n${ME.name}`;
-  const r = await ask(`დაწერე მოკლე სამოტივაციო წერილი ქართულად (დაახლოებით 150 სიტყვა) ვაკანსიისთვის. გამოიყენე მხოლოდ ქვემოთ მოცემული ფაქტები, არაფერი გამოიგონო. დააბრუნე მხოლოდ წერილის ტექსტი.
-ვაკანსია: ${j.title}, ${j.org}, საჭირო უნარები: ${j.need.join(', ')}, გრაფიკი თავსებადია სტუდენტის ცხრილთან: ${jobFits(j) ? 'კი' : 'არა'}.
+  const text = await ai('jobLetter', `ვაკანსია: ${j.title}, ${j.org}, საჭირო უნარები: ${j.need.join(', ')}, გრაფიკი თავსებადია სტუდენტის ცხრილთან: ${jobFits(j) ? 'კი' : 'არა'}.
 კანდიდატი:\n${cvText()}`, fallback);
-  S.drafts[id] = { text: r.text, ai: r.ai }; ui.busy.job = false; save(); render();
+  S.drafts[id] = { text }; ui.busy.job = false; save(); render();
 }
 const IV_FALLBACK_Q = ['მოგვიყევი შენ შესახებ და რატომ გაინტერესებს ეს პოზიცია.', 'მოგვიყევი პროექტზე, სადაც SQL ან კოდი გამოიყენე. რა იყო ყველაზე რთული?', 'როგორ შეუთავსებ სამუშაოს სწავლას გამოცდების პერიოდში?'];
 async function ivStep() {
@@ -89,10 +88,8 @@ async function ivStep() {
   const finish = answers >= 3;
   const fallback = () => finish ? `შეფასება: 7/10.\n\nძლიერი მხარეები: მკაფიოდ აღწერე შენი უნარები და ცხრილის თავსებადობა.\n\nგასაუმჯობესებელი: პროექტის აღწერისას დაასახელე კონკრეტული შედეგი ციფრებით (მაგ.: „მოთხოვნის დრო 40%-ით შევამცირე“).` : IV_FALLBACK_Q[answers];
   const convo = iv.msgs.map(m => `${m.from === 'me' ? 'კანდიდატი' : 'დამსაქმებელი'}: ${m.text}`).join('\n');
-  const r = await ask(finish
-    ? `შენ ხარ დამსაქმებელი, რომელმაც ჩაატარა გასაუბრება პოზიციაზე „${job.title}“. ქართულად მიეცი კანდიდატს შეფასება 10-დან, 2 ძლიერი მხარე და 2 კონკრეტული რჩევა. მოკლედ.\n\n${convo}`
-    : `შენ ხარ ${job.org}-ის დამსაქმებელი და ატარებ გასაუბრებას პოზიციაზე „${job.title}“ (საჭირო: ${job.need.join(', ')}). დასვი მხოლოდ შემდეგი, ერთი კითხვა ქართულად, წინა პასუხის გათვალისწინებით. დააბრუნე მხოლოდ კითხვა.\n\n${convo}`, fallback);
-  iv.msgs.push({ from: 'them', text: r.text }); if (finish) iv.done = true;
+  const text = await ai(finish ? 'interviewReview' : 'interview', `კომპანია: ${job.org}\nპოზიცია: ${job.title} (საჭირო: ${job.need.join(', ')})\n\n${convo}`, fallback);
+  iv.msgs.push({ from: 'them', text }); if (finish) iv.done = true;
   ui.busy.iv = false; save(); render();
 }
 

@@ -1,4 +1,4 @@
-/* ---------- Public student ID: a signed link that changes every 30 seconds ---------- */
+/* ---------- Public student ID: a link signed by the relay that changes every 30 seconds ---------- */
 const ID_SHARE = [['photo', 'ფოტო'], ['id', 'სტუდენტის ID'], ['program', 'პროგრამა'], ['year', 'კურსი'], ['gpa', 'GPA'], ['email', 'ელფოსტა']];
 let idTok = { win: -1, url: '', busy: false }, thumbCache = { src: '', bytes: null };
 /* The ID photo travels inside the QR. A 56px grayscale JPEG is encoded here with fixed tables,
@@ -59,33 +59,46 @@ async function photoThumb(src) {
   for (let i = 0; i < px.length; i++) px[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
   thumbCache = { src, bytes: faceScan(px) }; return thumbCache.bytes;
 }
+/* The relay signs the next 10 minutes of codes at once and refills when under 4 minutes are left,
+   so the QR keeps changing offline. The student chooses what to show; identity and times come from the relay. */
+const ID_REFILL = 8; // windows of ID_STEP
 async function idToken() {
   const win = Math.floor(Date.now() / ID_STEP);
-  if (idTok.win === win || idTok.busy || !canSign()) return idTok.url;
+  if (idTok.win === win || idTok.busy) return idTok.url;
   idTok.busy = true;
+  let url = '';
   try {
-    const sh = S.idShare, o = { k: 'i', n: ME.name, d: Math.floor(Date.now() / 1000) };
-    if (sh.id) o.s = ME.id; if (sh.program) o.p = ME.program.replace(/ \(.+\)/, ''); if (sh.year) o.y = ME.year; if (sh.gpa) o.g = gpa().toFixed(2); if (sh.email) o.e = S.contact.email;
+    const sh = S.idShare, req = { id: !!sh.id, program: !!sh.program, year: !!sh.year };
+    if (sh.gpa) req.gpa = gpa().toFixed(2); if (sh.email && S.contact.email) req.email = S.contact.email;
     let extra = '';
-    if (sh.photo && S.cv.photo) { const bytes = await photoThumb(S.cv.photo); o.h = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)); extra = b64u(bytes); }
-    idTok = { win, url: `${PUBLIC_BASE}id.html#${await signToken(o, extra)}`, busy: false };
-  } catch { idTok.busy = false; }
-  return idTok.url;
+    if (sh.photo && S.cv.photo) { const bytes = await photoThumb(S.cv.photo); req.h = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)); extra = b64u(bytes); }
+    const key = JSON.stringify(req);
+    if (S.idBatch?.key !== key || !S.idBatch.tokens[win + ID_REFILL]) {
+      try { S.idBatch = { key, tokens: Object.fromEntries((await relay('/sign/id', req)).tokens) }; save(); }
+      catch { /* offline: the codes already signed keep working */ }
+    }
+    const tok = S.idBatch?.key === key && S.idBatch.tokens[win];
+    if (tok) url = `${PUBLIC_BASE}id.html#${tok}${extra ? `.${extra}` : ''}`;
+  } catch { /* photo or digest failed: no code this window */ }
+  idTok = { win, url, busy: false };
+  return url;
 }
 const idQr = () => idTok.url ? qrSvg(idTok.url, 'L') : '<div class="qr-wait"></div>';
+/* before the first attempt the code is on its way; after it, no code means no signed batch yet */
+const rotNote = () => idTok.url || idTok.win < 0 ? `კოდი განახლდება ${leftIn(ID_STEP)} წმ-ში` : 'კოდს ინტერნეტი სჭირდება';
 function tickRot() {
   const els = document.querySelectorAll('[data-rot]'); if (!els.length) return;
   const win = Math.floor(Date.now() / ID_STEP);
   if (idTok.win !== win) idToken().then(() => {
     document.querySelectorAll('[data-rot] .qr').forEach(q => { q.innerHTML = idQr(); });
-    document.querySelectorAll('[data-idlink]').forEach(a => { a.href = idTok.url; });
+    document.querySelectorAll('[data-idlink]').forEach(a => { a.href = idTok.url || '#'; });
   });
   els.forEach(el => {
-    const t = el.querySelector('.rot-left'); if (t) t.textContent = `${leftIn(ID_STEP)} წმ`;
+    const t = el.querySelector('small'); if (t) t.textContent = rotNote();
     const b = el.querySelector('.rot-bar i'); if (b) b.style.width = `${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%`;
   });
 }
-const rotBox = () => `<div class="rot" data-rot="id"><button class="qr qr-btn" data-a="idBig" aria-label="QR-კოდის გადიდება">${idQr()}</button><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>კოდი განახლდება <span class="rot-left">${leftIn(ID_STEP)} წმ</span>-ში</small></div>`;
+const rotBox = () => `<div class="rot" data-rot="id"><button class="qr qr-btn" data-a="idBig" aria-label="QR-კოდის გადიდება">${idQr()}</button><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>${rotNote()}</small></div>`;
 
 /* ---------- Student ID pass for Apple Wallet and Google Wallet ---------- */
 const WALLETS = { apple: 'Apple Wallet', google: 'Google Wallet' };

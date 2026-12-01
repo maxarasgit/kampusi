@@ -387,7 +387,7 @@ i.busy{background:var(--ink-3)}i.want{background:var(--accent-soft);box-shadow:i
 .qr-btn{border:0;cursor:zoom-in;font:inherit}.qr-wait{width:100%;height:100%;border-radius:8px;background:linear-gradient(90deg,var(--fill),#fff,var(--fill));background-size:200% 100%;animation:shimmer 1.2s linear infinite}@keyframes shimmer{to{background-position:-200% 0}}
 .big-rot .qr{width:min(78vw,320px);height:min(78vw,320px)}.big-rot .rot-bar{width:min(78vw,320px)}
 .id-share{display:grid;gap:var(--s2)}.id-share b{font-weight:600}.id-share>small{color:var(--ink-2)}
-.rot{display:flex;flex-direction:column;align-items:center;gap:var(--s2)}
+.rot{display:flex;flex-direction:column;align-items:center;gap:var(--s2);text-align:center}
 .qr{width:184px;height:184px;padding:12px;background:#fff;color:var(--ink);border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--line)}
 .qr svg{width:100%;height:100%;display:block}
 .qr-fallback{width:100%;height:100%;display:grid;place-items:center;font-size:var(--t-d2);font-weight:600;letter-spacing:.12em;border:2px dashed var(--line);border-radius:var(--r-sm)}

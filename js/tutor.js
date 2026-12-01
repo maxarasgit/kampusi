@@ -21,10 +21,8 @@ async function tutorAsk(c, q) {
   const m = MATERIALS[c], t = tutorOf(c); ui.busy.tutor = true; render();
   const hit = m.topics.find(x => x.k.test(q));
   const fallback = () => JSON.stringify(hit ? { answer: hit.sum, source: `ლექცია ${hit.w}, ${hit.t}` } : { answer: 'ამ კითხვაზე პასუხი ლექტორის მასალებში ვერ ვიპოვე. სცადე სხვა სიტყვებით, ან ჰკითხე ლექტორს კონსულტაციაზე.', source: '' });
-  const r = await ask(`შენ ხარ AI რეპეტიტორი საგანში „${COURSES[c].name}“. უპასუხე მხოლოდ ქვემოთ მოცემული ლექციების მიხედვით, ქართულად, 2 ან 3 წინადადებით, სტუდენტს მიმართე „შენ“-ით. არ გამოიყენო ტირე. თუ პასუხი მასალაში არ არის, ასე თქვი.
-დააბრუნე მხოლოდ JSON: {"answer":"...","source":"ლექცია N, თემა"}
-ლექციები:\n${m.topics.map(x => `ლექცია ${x.w}, ${x.t}: ${x.sum}`).join('\n')}\nკითხვა: ${q}`, fallback);
-  const j = parseJSON(r.text) || JSON.parse(fallback());
+  const text = await ai('tutor', `საგანი: ${COURSES[c].name}\nლექციები:\n${m.topics.map(x => `ლექცია ${x.w}, ${x.t}: ${x.sum}`).join('\n')}\nკითხვა: ${q}`, fallback);
+  const j = parseJSON(text) || JSON.parse(fallback());
   t.qa.push({ q, a: String(j.answer || ''), src: String(j.source || '') }); ui.busy.tutor = false; save(); render();
 }
 
