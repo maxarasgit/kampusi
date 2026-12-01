@@ -2,7 +2,7 @@
    likely exam questions and a day-by-day plan to the exam. Gemini through the relay, the local path below otherwise. */
 const LEC_MIN = 300; // characters of transcript worth processing
 const LEC_MAX = 60000; // characters kept from one lecture
-const LEC_AI_MAX = 7600; // characters of transcript sent to the relay, under its input cap
+const LEC_AI_MAX = 38000; // characters of transcript sent to the relay, under its input cap of 40,000 for the long generations with room for the course details
 const LEC_FILE_MAX = 300000; // bytes of an uploaded transcript
 const PIPE = ['ტრანსკრიპტის მომზადება', 'მთავარი აზრების გამოყოფა', 'ტერმინები და ბარათები', 'სავარჯიშო ტესტი', 'გეგმა გამოცდამდე'];
 const PIPE_STEP = 900;
@@ -144,7 +144,7 @@ async function lecProcess(c, title, raw) {
   recStop();
   title = title.trim().slice(0, 80) || `${COURSES[c].short || COURSES[c].name}, ${fmtDate(Date.now())}`;
   Object.assign(S.lecDraft, { c, title, text }); save();
-  ui.lecErr = ''; ui.lecBusy = { c, title, step: 0 }; window.scrollTo(0, 0); render();
+  ui.lecErr = ''; ui.lecBusy = { c, title, step: 0, trimmed: text.length > LEC_AI_MAX }; window.scrollTo(0, 0); render();
   const tick = setInterval(() => { if (ui.lecBusy.step < PIPE.length - 1) { ui.lecBusy.step++; if (onLecScreen()) render(); } }, PIPE_STEP);
   const work = (async () => {
     const local = () => lectureLocal(c, text);
@@ -229,6 +229,7 @@ function vLecNew() {
   const busy = ui.lecBusy;
   if (busy) return backBar('ახალი ლექცია') + `<div class="card"><div class="row"><span class="avatar sm ai">${IC.ai}</span><span class="grow"><b>${esc(busy.title)}</b><small>${esc(COURSES[busy.c].name)}</small></span></div>
     <ul class="steps">${PIPE.map((l, i) => `<li class="${i < busy.step ? 'done' : i === busy.step ? 'now' : ''}">${l}</li>`).join('')}</ul><div class="ai-thinking">${typing()}<small>ვამუშავებ ჩანაწერს</small></div></div>
+    ${busy.trimmed ? `<p class="note">ჩანაწერი ძალიან გრძელია, ამიტომ AI-ს გადაეცემა პირველი ${num(LEC_AI_MAX)} სიმბოლო. სრული ტექსტი ჩანაწერში შეინახება.</p>` : ''}
     <p class="note">შეგიძლია სხვა გვერდზე გადახვიდე. დასრულებისას შეგატყობინებ.</p>`;
   const d = S.lecDraft, c = d.c || lecDefaultCourse(), rec = ui.rec;
   const recorder = !SpeechRec ? '<div class="notice neutral">ამ ბრაუზერში ხმის ტრანსკრიფცია არ არის. ატვირთე ტრანსკრიპტი ან ჩატვირთე ლექტორის ჩანაწერი.</div>'

@@ -2,7 +2,8 @@
    Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODELS. Bindings: LIMITER, PHOTOS (KV, student ID photos), STATE (KV, AI answers, used-up models, the model list). */
 
 const MAX_BODY = 20000; // characters in one request
-const MAX_INPUT = 9000; // characters of feature input sent to the model
+const MAX_INPUT = 9000, MAX_INPUT_LONG = 40000; // characters of feature input sent to the model: most features, the long generations (LONG_FEATURES)
+const MAX_AI_BODY = 2 * MAX_INPUT_LONG + 1000; // characters in one /ai request: the longest input with every character escaped in the JSON
 const BATCH = 600; // seconds of codes signed ahead, so the QR keeps changing offline
 const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attendance code
 const CERT_DAYS = 90;
@@ -130,7 +131,7 @@ const ROUTES = {
   '/ai': async (b, env, cors, ctx) => {
     need(Object.hasOwn(FEATURES, b.feature), 'feature');
     need(typeof b.input === 'string' && b.input.trim().length > 0, 'input');
-    if (b.input.length > MAX_INPUT) throw new Refusal(413, 'input too long');
+    if (b.input.length > (LONG_FEATURES.has(b.feature) ? MAX_INPUT_LONG : MAX_INPUT)) throw new Refusal(413, 'input too long');
     const began = Date.now(), key = `ai:${await sha256(`${b.feature}\n${b.input}`)}`, hit = await env.STATE.get(key, 'json');
     const answer = (stream, cache, model) => new Response(stream.pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'access-control-expose-headers': 'x-cache, x-model', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-cache': cache, 'x-model': model } });
     if (hit) { logTry(b.feature, hit.model, 200, began, 'hit'); return answer(replay(hit.text), 'hit', hit.model); }
@@ -190,7 +191,8 @@ async function modelStatus(env, ctx) {
 
 /* Thinking is switched off (2.5) or to its minimum (3): a thinking model spends seconds before its first word. Other models get no setting, as Gemma and older Gemini reject it. */
 const thinking = model => /^gemini-3/.test(model) ? { thinkingLevel: 'minimal' } : /^gemini-2\.5/.test(model) ? { thinkingBudget: 0 } : null;
-/* one line per model attempt for wrangler tail */
+/* one line per model attempt for wrangler tail, and one for every /ai request refused before a model is tried (size: the input's characters, or the body's when it has none) */
+const logRejected = (status, reason, feature = 'unknown', size = 0) => console.log(`ai rejected status=${status} reason=${String(reason).replace(/\s+/g, '-').slice(0, 80)} feature=${feature} size=${size}`);
 const logTry = (feature, model, status, since, cache = 'miss', mark = '') => console.log(`ai feature=${feature} model=${model} status=${status} ms=${Date.now() - since} cache=${cache}${mark ? ` mark=${mark}` : ''}`);
 
 /* One streaming request to Gemini, by the first model that gives its first words in time. The feature sets the time budgets.
@@ -286,25 +288,29 @@ async function photo(name, env, cors) {
 
 export default {
   async fetch(req, env, ctx) {
-    const origin = req.headers.get('origin');
-    if (origin !== env.ORIGIN) return new Response('forbidden', { status: 403 });
+    const origin = req.headers.get('origin'), { pathname } = new URL(req.url), isAi = pathname === '/ai', size = Number(req.headers.get('content-length')) || 0;
+    if (origin !== env.ORIGIN) { if (isAi) logRejected(403, `origin ${String(origin).slice(0, 60)}`, 'unknown', size); return new Response('forbidden', { status: 403 }); }
     const cors = { 'access-control-allow-origin': env.ORIGIN, vary: 'origin' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
-    const { pathname } = new URL(req.url), name = req.method === 'GET' && pathname.match(PHOTO_PATH)?.[1], route = ROUTES[pathname], models = req.method === 'GET' && pathname === '/models';
+    const name = req.method === 'GET' && pathname.match(PHOTO_PATH)?.[1], route = ROUTES[pathname], models = req.method === 'GET' && pathname === '/models';
     if (!name && !models && (req.method !== 'POST' || !route)) return new Response('not found', { status: 404, headers: cors });
     const ip = req.headers.get('cf-connecting-ip') || 'unknown';
-    if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) return new Response('slow down', { status: 429, headers: cors });
+    if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) { if (isAi) logRejected(429, 'rate limit', 'unknown', size); return new Response('slow down', { status: 429, headers: cors }); }
     if (name) return photo(name, env, cors);
     if (models) return Response.json(await modelStatus(env, ctx), { headers: { ...cors, 'cache-control': 'no-store' } });
+    let text = '', body;
     try {
-      const text = await req.text();
-      if (text.length > MAX_BODY) throw new Refusal(413, 'body too long');
-      let body; try { body = JSON.parse(text); } catch { throw new Refusal(400, 'json'); }
+      text = await req.text();
+      if (text.length > (isAi ? MAX_AI_BODY : MAX_BODY)) throw new Refusal(413, 'body too long');
+      try { body = JSON.parse(text); } catch { throw new Refusal(400, 'json'); }
       need(body && typeof body === 'object', 'json');
       const out = await route(body, env, cors, ctx);
       return out instanceof Response ? out : Response.json(out, { headers: { ...cors, 'cache-control': 'no-store' } });
     } catch (e) {
-      return new Response(e instanceof Refusal ? e.message : 'error', { status: e instanceof Refusal ? e.status : 500, headers: cors });
+      const refused = e instanceof Refusal, status = refused ? e.status : 500;
+      /* a 429 or 502 from the model chain already has a line per attempt */
+      if (isAi && (status === 400 || status === 413 || status === 500)) logRejected(status, refused ? e.message : `error ${e.message}`, Object.hasOwn(FEATURES, body?.feature) ? body.feature : 'unknown', typeof body?.input === 'string' ? body.input.length : text.length);
+      return new Response(refused ? e.message : 'error', { status, headers: cors });
     }
   },
 };
