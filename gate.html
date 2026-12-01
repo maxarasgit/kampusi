@@ -79,9 +79,10 @@ select{padding:9px 34px 9px 14px;border:1px solid var(--line);border-radius:12px
 </div>
 <div class="result" id="result" role="alert" hidden></div>
 <script src="vendor/jsQR.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/idcheck.js"></script>
 <script>
-/* A gate scans the student ID QR from the app, checks signature, photo and age, refuses reuse, and logs entries */
+/* A gate scans the student ID QR from the app, checks signature, photo hash and age, refuses reuse, and logs entries */
 const GATES = { main: 'მთავარი შესასვლელი', library: 'ბიბლიოთეკა', dorm: 'საერთო საცხოვრებელი' };
 const MAX_AGE = 60, SHOW_OK = 2500, SHOW_BAD = 3500, SAME_CODE_PAUSE = 6000, STORE = 'kampusi-gate';
 const REASON = {
@@ -112,12 +113,15 @@ function persist() {
   for (const g of Object.keys(st.used)) for (const [k, ts] of Object.entries(st.used[g])) if (now - ts > 10 * 60e3) delete st.used[g][k];
   try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* storage unavailable */ }
 }
+/* photo URLs by hash; '' while loading or when the relay could not give one, which shows the initials */
 const photos = {};
-const photoOf = ph => ph ? photos[ph] ||= ID_CHECK.photo(ph) : '';
-const face = (e, cls) => e.ph ? `<img class="${cls}" src="${photoOf(e.ph)}" alt="">` : `<span class="${cls}">${esc(initials(e.n))}</span>`;
+const face = (e, cls) => photos[e.ph] ? `<img class="${cls}" src="${photos[e.ph]}" alt="">` : `<span class="${cls}">${esc(initials(e.n))}</span>`;
+async function loadPhoto(h) { photos[h] = ''; const p = await ID_CHECK.photo(h); photos[h] = p.url || ''; return p; }
 
 function drawLog() {
   const mine = st.log.filter(e => e.g === st.gate && today(e.ts)), ins = mine.filter(e => e.ok).length, refused = mine.length - ins;
+  const fresh = [...new Set(mine.slice(0, 60).map(e => e.ph).filter(h => h && !(h in photos)))];
+  if (fresh.length) Promise.all(fresh.map(loadPhoto)).then(drawLog);
   $('n').textContent = ins;
   $('no').textContent = refused ? `უარყოფილი: ${refused}` : '';
   $('log').innerHTML = mine.length ? mine.slice(0, 60).map(e => e.ok
@@ -147,7 +151,7 @@ function show(e) {
   const r = $('result'), ms = e.ok ? SHOW_OK : SHOW_BAD;
   r.className = `result ${e.ok ? 'ok' : 'bad'}`;
   r.innerHTML = e.ok
-    ? `${face(e, 'big')}<h1>${esc(e.n)}</h1>${e.p ? `<p>${esc(e.p)}</p>` : ''}${e.s ? `<p class="sid">${esc(e.s)}</p>` : ''}<span class="tag">შესვლა ნებადართულია, ${hhmm(e.ts)}</span><i class="left" style="animation-duration:${ms}ms"></i>`
+    ? `${face(e, 'big')}<h1>${esc(e.n)}</h1>${e.p ? `<p>${esc(e.p)}</p>` : ''}${e.s ? `<p class="sid">${esc(e.s)}</p>` : ''}${e.ph && !photos[e.ph] ? '<p class="sid">ფოტო ვერ ჩაიტვირთა</p>' : ''}<span class="tag">შესვლა ნებადართულია, ${hhmm(e.ts)}</span><i class="left" style="animation-duration:${ms}ms"></i>`
     : `<span class="big">${ICON.no}</span><h1>${esc(REASON[e.why][0])}</h1><p>${esc(REASON[e.why][1])}</p>${e.n ? `<span class="tag">${esc(e.n)}</span>` : ''}<i class="left" style="animation-duration:${ms}ms"></i>`;
   r.hidden = false; signal(e.ok);
   clearTimeout(shown); shown = setTimeout(hide, ms);
@@ -165,10 +169,11 @@ async function onCode(text) {
   hint = '';
   busy = true;
   const r = await ID_CHECK.check(token, MAX_AGE), c = r.c || {};
+  const pic = r.state === 'ok' && r.h ? await loadPhoto(r.h) : null;
   busy = false;
   const used = st.used[st.gate] ||= {};
-  const why = r.state === 'ok' ? (!r.ph ? 'nophoto' : used[r.id] ? 'used' : '') : r.state === 'old' ? 'old' : 'fake';
-  const e = { g: st.gate, ts: Date.now(), ok: !why, n: c.n || '', s: c.s || '', p: c.p || '', ph: why ? '' : r.ph };
+  const why = r.state === 'ok' ? (!r.h ? 'nophoto' : pic.state === 'fake' ? 'fake' : used[r.id] ? 'used' : '') : r.state === 'old' ? 'old' : 'fake';
+  const e = { g: st.gate, ts: Date.now(), ok: !why, n: c.n || '', s: c.s || '', p: c.p || '', ph: why ? '' : r.h };
   if (why) e.why = why; else used[r.id] = e.ts;
   st.log.unshift(e); persist(); drawLog(); show(e);
   last.at = Date.now() + (e.ok ? SHOW_OK : SHOW_BAD);

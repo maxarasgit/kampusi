@@ -1,63 +1,21 @@
 /* ---------- Public student ID: a link signed by the relay that changes every 30 seconds ---------- */
 const ID_SHARE = [['photo', 'ფოტო'], ['id', 'სტუდენტის ID'], ['program', 'პროგრამა'], ['year', 'კურსი'], ['gpa', 'GPA'], ['email', 'ელფოსტა']];
-let idTok = { win: -1, url: '', busy: false, fail: false }, thumbCache = { src: '', bytes: null };
-/* The ID photo travels inside the QR. A 56px grayscale JPEG is encoded here with fixed tables,
-   so only the compressed scan (about 250 bytes) is sent; id.html adds the same fixed header back. */
-const FACE = 56, FACE_HEAD = '_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX_wAALCAA4ADgBAREA_8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL_8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4-Tl5ufo6erx8vP09fb3-Pn6_9oACAEBAAA_AA';
-const ZZ = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63];
-let jpegT;
-function faceTables() {
-  if (jpegT) return jpegT;
-  const h = unb64u(FACE_HEAD), t = { huff: [] };
-  for (let i = 2; i < h.length;) {
-    const m = h[i + 1], len = h[i + 2] << 8 | h[i + 3], seg = h.subarray(i + 4, i + 2 + len);
-    if (m === 0xdb) t.q = seg.slice(1, 65);
-    if (m === 0xc4) {
-      const codes = {}, bits = seg.subarray(1, 17); let code = 0, k = 17;
-      bits.forEach((n, l) => { for (let j = 0; j < n; j++) codes[seg[k++]] = [code++, l + 1]; code <<= 1; });
-      t.huff[seg[0] >> 4] = codes;
-    }
-    i += 2 + len;
-  }
-  const cos = [...Array(64)].map((_, i) => Math.cos((2 * (i & 7) + 1) * (i >> 3) * Math.PI / 16));
-  return jpegT = { ...t, cos };
-}
-function faceScan(px) {
-  const { q, huff: [dc, ac], cos } = faceTables(), out = [];
-  let acc = 0, n = 0, prev = 0;
-  const put = (v, len) => { for (let i = len - 1; i >= 0; i--) { acc = acc << 1 | (v >> i & 1); if (++n === 8) { out.push(acc); if (acc === 255) out.push(0); acc = n = 0; } } };
-  const cat = v => { const a = Math.abs(v); return a ? 32 - Math.clz32(a) : 0; };
-  const val = (v, s) => v < 0 ? (v - 1) & ((1 << s) - 1) : v;
-  const blk = new Float64Array(64), co = new Float64Array(64);
-  for (let by = 0; by < FACE; by += 8) for (let bx = 0; bx < FACE; bx += 8) {
-    for (let i = 0; i < 64; i++) blk[i] = px[(by + (i >> 3)) * FACE + bx + (i & 7)] - 128;
-    for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) {
-      let sum = 0;
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) sum += blk[y * 8 + x] * cos[u * 8 + x] * cos[v * 8 + y];
-      co[v * 8 + u] = sum / 4 * (u ? 1 : Math.SQRT1_2) * (v ? 1 : Math.SQRT1_2);
-    }
-    const z = ZZ.map((p, k) => Math.round(co[p] / q[k]));
-    const d = z[0] - prev, s = cat(d); prev = z[0];
-    put(...dc[s]); put(val(d, s), s);
-    let run = 0;
-    for (let k = 1; k < 64; k++) {
-      if (!z[k]) { run++; continue; }
-      while (run > 15) { put(...ac[0xf0]); run -= 16; }
-      const sz = cat(z[k]); put(...ac[run << 4 | sz]); put(val(z[k], sz), sz); run = 0;
-    }
-    if (run) put(...ac[0]);
-  }
-  if (n) put((1 << (8 - n)) - 1, 8 - n);
-  return new Uint8Array(out);
-}
+let idTok = { win: -1, url: '', busy: false, fail: false }, thumbCache = { src: '', bytes: null, h: '' };
+/* The ID photo does not travel in the QR. The relay keeps a small colour copy under its hash and the signed code carries only that hash. */
+const FACE = 160, FACE_MAX = 12000; // pixels, and the most bytes the relay accepts
 async function photoThumb(src) {
   if (thumbCache.src === src) return thumbCache.bytes;
   const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-  const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), m = Math.min(img.width, img.height);
-  cv.width = cv.height = FACE; g.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, FACE, FACE);
-  const d = g.getImageData(0, 0, FACE, FACE).data, px = new Uint8Array(FACE * FACE);
-  for (let i = 0; i < px.length; i++) px[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
-  thumbCache = { src, bytes: faceScan(px) }; return thumbCache.bytes;
+  const cv = document.createElement('canvas'), m = Math.min(img.width, img.height);
+  cv.width = cv.height = FACE; cv.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, FACE, FACE);
+  let bytes;
+  for (const q of [.75, .6, .45]) {
+    bytes = new Uint8Array(await (await new Promise(ok => cv.toBlob(ok, 'image/jpeg', q))).arrayBuffer());
+    if (bytes.length <= FACE_MAX) break;
+  }
+  if (bytes.length > FACE_MAX) throw new Error('photo too large');
+  thumbCache = { src, bytes, h: b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)) };
+  return bytes;
 }
 /* The relay signs the next 10 minutes of codes at once and refills when under 4 minutes are left,
    so the QR keeps changing offline. The student chooses what to show; identity and times come from the relay. */
@@ -70,15 +28,14 @@ async function idToken() {
   try {
     const sh = S.idShare, req = { id: !!sh.id, program: !!sh.program, year: !!sh.year };
     if (sh.gpa) req.gpa = gpa().toFixed(2); if (sh.email && S.contact.email) req.email = S.contact.email;
-    let extra = '';
-    if (sh.photo && S.cv.photo) { const bytes = await photoThumb(S.cv.photo); req.h = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)); extra = b64u(bytes); }
-    const key = JSON.stringify(req);
+    const photo = sh.photo && S.cv.photo ? await photoThumb(S.cv.photo) : null;
+    const key = JSON.stringify({ ...req, photo: photo && thumbCache.h });
     if (S.idBatch?.key !== key || !S.idBatch.tokens[win + ID_REFILL]) {
-      try { S.idBatch = { key, tokens: Object.fromEntries((await relay('/sign/id', req)).tokens) }; save(); }
+      try { S.idBatch = { key, tokens: Object.fromEntries((await relay('/sign/id', photo ? { ...req, img: b64u(photo) } : req)).tokens) }; save(); }
       catch { /* offline: the codes already signed keep working */ }
     }
     const tok = S.idBatch?.key === key && S.idBatch.tokens[win];
-    if (tok) url = `${PUBLIC_BASE}id.html#${tok}${extra ? `.${extra}` : ''}`;
+    if (tok) url = `${PUBLIC_BASE}id.html#${tok}`;
   } catch { /* photo or digest failed: no code this window */ }
   idTok = { win, url, busy: false, fail: !url };
   return url;

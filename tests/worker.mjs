@@ -9,7 +9,13 @@ const pair = async () => {
 };
 const uni = await pair(), att = await pair();
 let limited = false;
-const env = { ORIGIN, GEMINI_MODEL: 'flash-test', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
+/* in-memory KV that records every write and its expiry */
+const kv = new Map(), writes = [];
+const PHOTOS = {
+  get: async (k, type) => kv.has(k) ? (type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer) : null,
+  put: async (k, v, o) => { kv.set(k, new Uint8Array(v)); writes.push({ k, ttl: o.expirationTtl }); },
+};
+const env = { ORIGIN, PHOTOS, GEMINI_MODEL: 'flash-test', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
 
 /* fake Gemini: one event split across two network chunks, then a second event */
 let gemini = { status: 200 }, seen;
@@ -22,6 +28,8 @@ globalThis.fetch = async (url, init) => {
 };
 
 const call = (path, body, { origin = ORIGIN, method = 'POST' } = {}) => worker.fetch(new Request(`https://relay.test${path}`, { method, headers: origin ? { origin } : {}, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }), env);
+const b64u = bytes => { let s = ''; new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const jpeg = n => Uint8Array.from({ length: n }, (_, i) => i < 3 ? [0xff, 0xd8, 0xff][i] : i % 251);
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const open = async (tok, key) => {
   const [p, s] = tok.split('.');
@@ -52,7 +60,7 @@ check('bad JSON, unknown feature, empty and oversized input are refused', async 
   assert.equal((await call('/ai', { feature: 'free', input: 'x' })).status, 400);
   assert.equal((await call('/ai', { feature: 'tutor', input: '  ' })).status, 400);
   assert.equal((await call('/ai', { feature: 'tutor', input: 'x'.repeat(9001) })).status, 413);
-  assert.equal((await call('/ai', 'x'.repeat(12001))).status, 413);
+  assert.equal((await call('/ai', 'x'.repeat(20001))).status, 413);
 });
 check('AI streams Gemini text with the fixed system prompt and the secret key', async () => {
   const r = await call('/ai', { feature: 'tutor', input: 'კითხვა' });
@@ -74,11 +82,33 @@ check('student ID: 10 minutes of codes, identity from the relay, choices from th
   const now = Math.floor(Date.now() / 30000);
   for (const [w, tok] of r.tokens) {
     const o = await open(tok, uni.pub);
-    assert.deepEqual(o, { k: 'i', n: 'ნინო ბერიძე', s: 'HZ-2023-0417', y: 'III კურსი', g: '3.45', h: 'abcdefghijklmnop', d: w * 30 });
+    assert.deepEqual(o, { k: 'i', n: 'ნინო ბერიძე', s: 'HZ-2023-0417', y: 'III კურსი', g: '3.45', d: w * 30 });
   }
   assert.equal(r.tokens[0][0], now);
   assert.equal((await call('/sign/id', { email: 'not an email' })).status, 400);
   assert.equal((await call('/sign/id', { gpa: '9.99' })).status, 400);
+  assert.equal(writes.length, 0, 'no photo, nothing stored');
+});
+check('student ID photo: stored once under its hash, the signed code carries only the hash', async () => {
+  const img = jpeg(7000), hash = b64u((await crypto.subtle.digest('SHA-256', img)).slice(0, 12));
+  const r = await (await call('/sign/id', { id: true, img: b64u(img) })).json();
+  assert.equal((await open(r.tokens[0][1], uni.pub)).h, hash);
+  assert.deepEqual(writes, [{ k: hash, ttl: 30 * 86400 }]);
+  await call('/sign/id', { id: true, img: b64u(img) });
+  assert.equal(writes.length, 1, 'the same photo is not written twice');
+  const got = await call(`/photo/${hash}`, null, { method: 'GET' });
+  assert.equal(got.status, 200); assert.equal(got.headers.get('content-type'), 'image/jpeg'); assert.equal(got.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), img);
+});
+check('student ID photo: wrong type, oversized or malformed uploads are refused, and unknown photos are not found', async () => {
+  const png = jpeg(500); png[0] = 0x89;
+  for (const img of [b64u(png), b64u(jpeg(12001)), '!!', 42]) assert.equal((await call('/sign/id', { id: true, img })).status, 400);
+  assert.equal((await call('/sign/id', { id: true, img: b64u(jpeg(40000)) })).status, 413, 'the body cap stops huge uploads first');
+  assert.equal(writes.length, 1);
+  assert.equal((await call('/photo/AAAAAAAAAAAAAAAA', null, { method: 'GET' })).status, 404);
+  assert.equal((await call('/photo/short', null, { method: 'GET' })).status, 404);
+  assert.equal((await call(`/photo/${writes[0].k}`, null, { method: 'GET', origin: 'https://evil.example' })).status, 403);
+  assert.equal((await call(`/photo/${writes[0].k}`, {})).status, 404);
 });
 check('certificate: signed once with the relay clock and the student record', async () => {
   const before = Math.floor(Date.now() / 1000);
