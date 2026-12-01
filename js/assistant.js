@@ -104,27 +104,64 @@ function aiReply(q) {
   return { text: f.answer, source: f.source, handoff: f.handoff, chips: f.handoff ? [] : ['რამდენი გაცდენა მაქვს?'] };
 }
 
-/* replies appear the way a person types; actions run only after the student confirms */
+/* the relay gets a compact snapshot of the student's own data with each question; the model's answers rest on it */
+const assistantContext = () => {
+  const now = Date.now(), current = Object.keys(COURSES).filter(k => COURSES[k].current);
+  return [
+    `დღეს: ${WD[new Date(now).getDay()]}, ${fmtDate(now)}, ${fmtTime(now)}`,
+    `სტუდენტი: ${ME.name}, ${ME.program}, ${ME.year}, GPA ${gpa().toFixed(2)}, ${credits()} კრედიტი, ${num(S.xp)} XP. მენეჯერი: ${MANAGER.name}`,
+    `ცხრილი: ${[1, 2, 3, 4, 5].map(d => `${WD[d]} ${slotsOn(d).map(s => `${s.start} ${COURSES[s.c].name} (${s.type}, ოთახი ${roomOf(s)})`).join(', ') || 'ლექცია არ არის'}`).join('. ')}`,
+    `ნიშნები: ${gradeList().map(x => `${COURSES[x.c].name} ${x.p} (${x.l})`).join(', ')}`,
+    `შუალედურები 30-დან: ${current.map(k => `${COURSES[k].name} ${S.midterms[k]}`).join(', ')}`,
+    `გაცდენები 9-დან: ${current.map(k => `${COURSES[k].name} ${S.absences[k] || 0}`).join(', ')}`,
+    `გამოცდები: ${S.exams.map(e => `${COURSES[e.c].name}, ${e.kind}, ${fmtDate(e.ts)} ${fmtTime(e.ts)}, ${e.room}`).join('; ')}`,
+    `გადასახდელი: ${S.pay.filter(p => !p.paid).map(p => `${p.label} ${gel(p.amount)}, ვადა ${fmtDate(p.due)}`).join('; ') || 'დავალიანება არ არის'}`,
+    `დაფინანსება და პროგრამები ვადით: ${[...FUNDS.map(f => [f.name, f.deadline, eligible(f.rules)]), ...ABROAD.map(a => [a.name, a.deadline, eligible(a.req)])].filter(x => x[1]).map(([n, d, ok]) => `${n}, ვადა ${fmtDate(d)}, ${ok ? 'აკმაყოფილებს' : 'არ აკმაყოფილებს'}`).join('; ')}`,
+    `ღონისძიებები: ${S.events.filter(e => !e.done).sort((a, b) => a.ts - b.ts).slice(0, 4).map(e => `${e.title}, ${fmtDate(e.ts)}, ${e.price ? gel(e.price) : 'უფასო'}`).join('; ')}`,
+    `აპის სერვისები: ${Object.values(SVC).map(v => v[1]).join(', ')}`
+  ].join('\n');
+};
+const assistantInput = (q, chat) => `მონაცემები:\n${assistantContext()}\n\n${REGULATIONS}\n\nწინა შეტყობინებები:\n${chat.slice(-7, -1).map(m => `${m.from === 'me' ? 'სტუდენტი' : 'ასისტენტი'}: ${m.text.slice(0, 300)}`).join('\n') || 'არ არის'}\n\nსტუდენტის კითხვა: ${q}`;
+
+/* replies appear the way a person types; a reply still arriving from the relay keeps growing while the typer follows it */
 let streamTimer = null;
-function streamLast() {
-  const i = S.ai.length - 1, m = S.ai[i]; ui.stream = { i, n: 0 }; render();
+function streamLast(open = false) {
+  const i = S.ai.length - 1; ui.stream = { i, n: 0, open }; render();
   clearInterval(streamTimer);
   streamTimer = setInterval(() => {
+    const st = ui.stream, m = st && S.ai[st.i];
+    if (!m) { clearInterval(streamTimer); return; }
     const el = document.querySelector('[data-stream]');
-    ui.stream.n = Math.min(m.text.length, ui.stream.n + 3);
-    if (el) el.textContent = m.text.slice(0, ui.stream.n);
-    if (ui.stream.n >= m.text.length) { clearInterval(streamTimer); ui.stream = null; render(); }
+    st.n = Math.min(m.text.length, st.n + 3);
+    if (el) el.textContent = m.text.slice(0, st.n);
+    if (st.n >= m.text.length && !st.open) { clearInterval(streamTimer); ui.stream = null; render(); }
   }, 16);
 }
+/* the relay answers first; any failure quietly gives the local reply. Actions with a card always stay local, so only a tap confirms them. */
 async function askAI(q) {
   q = q.trim(); if (!q || ui.busy.ai) return;
-  S.ai.push({ from: 'me', text: q }); ui.busy.ai = true; save(); render();
-  let r = aiReply(q);
-  if (r.handoff && !r.source) {
-    const text = await ai('assistant', `დებულება:\n${REGULATIONS}\nსტუდენტი: ${ME.name}, ${ME.year}, GPA ${gpa().toFixed(2)}.\nკითხვა: ${q}`, () => '');
-    if (text) r = { text, handoff: /მენეჯერ/.test(text) };
+  const chat = S.ai, local = aiReply(q), pause = new Promise(r => setTimeout(r, 650 + Math.min(900, q.length * 12)));
+  chat.push({ from: 'me', text: q }); ui.busy.ai = true; save(); render();
+  if (local.card) {
+    await pause;
+    if (S.ai !== chat) return;
+    chat.push({ from: 'ai', q, ...local, card: { ...local.card, state: 'pending' } }); ui.busy.ai = false; save(); streamLast(); return;
   }
-  setTimeout(() => { ui.busy.ai = false; S.ai.push({ from: 'ai', q, ...r, card: r.card && { ...r.card, state: 'pending' } }); save(); streamLast(); }, 650 + Math.min(900, q.length * 12));
+  /* the first words wait out the thinking pause, so the relay and the local path look the same */
+  let m = null, text = '', waited = false, offline = false;
+  const show = () => {
+    if (S.ai !== chat || !waited || !text) return;
+    if (m) { m.text = text; return; }
+    m = { from: 'ai', q, text, source: local.source, list: local.list, chips: local.chips, link: local.link };
+    chat.push(m); ui.busy.ai = false; save(); streamLast(true);
+  };
+  pause.then(() => { waited = true; show(); });
+  const final = await ai('assistant', assistantInput(q, chat), () => { offline = true; if (m && ui.stream?.i === chat.indexOf(m)) ui.stream.n = 0; return local.text; }, t => { text = t.trimStart(); show(); });
+  await pause;
+  if (S.ai !== chat) return;
+  m.text = final; m.handoff = offline ? local.handoff : /მენეჯერ/.test(final);
+  if (ui.stream?.i === chat.indexOf(m)) ui.stream.open = false;
+  save();
 }
 function aiDo(i, ok) {
   const m = S.ai[i], c = m?.card; if (!c || c.state !== 'pending') return;
@@ -187,7 +224,7 @@ Object.assign(A, {
   aiAsk: el => askAI(el.dataset.q),
   handoff: el => handoff(+el.dataset.i),
   aiDo: el => aiDo(+el.dataset.i, el.dataset.v === '1'),
-  aiClear: () => { S.ai = []; save(); render(); },
+  aiClear: () => { clearInterval(streamTimer); ui.stream = null; ui.busy.ai = false; S.ai = []; save(); render(); },
   aiAskOpen: el => { go('ai'); askAI(el.dataset.q); },
 });
 Object.assign(F, {
