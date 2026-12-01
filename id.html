@@ -40,40 +40,28 @@ main{max-width:480px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top))
   <div class="brand"><span class="mk" aria-hidden="true">კ</span>კამპუსი</div>
   <section id="out" class="status wait" aria-live="polite"><div class="ic"></div><h1>მოწმდება</h1><p>სტუდენტის ბარათის ციფრული ხელმოწერა მოწმდება ამ ტელეფონზე.</p></section>
 </main>
+<script src="js/idcheck.js"></script>
 <script>
-const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "16kua_i0cjsIxh5Obf77MM9hOFwG7G4eNOUwiHEibS0", "y": "EYK4R02_2M-HHUemreNYhomiJs0xIAfu_kV0SiHPUEs"};
 const UNI = 'ჰორიზონტის უნივერსიტეტი';
 const FRESH = 120;
-/* fixed grayscale JPEG header that matches the encoder in the app; the QR carries only the compressed scan */
-const FACE_HEAD = Uint8Array.from(atob('_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX_wAALCAA4ADgBAREA_8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL_8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4-Tl5ufo6erx8vP09fb3-Pn6_9oACAEBAAA_AA'.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const ICON = { ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7"/></svg>', bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>', warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>', lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-const b64u = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const initials = n => n.split(' ').map(p => p[0]).join('').slice(0, 2);
 const out = document.getElementById('out');
 function status(kind, title, text) { out.className = `status ${kind}`; out.innerHTML = `<div class="ic">${ICON[kind]}</div><h1>${esc(title)}</h1><p>${esc(text)}</p>`; }
 async function check() {
   const token = decodeURIComponent(location.hash.slice(1));
   if (!token) return status('warn', 'ბარათი არ არის', 'დაასკანერე QR-კოდი სტუდენტის ბარათიდან, აპში.');
-  if (!window.crypto || !crypto.subtle) return status('warn', 'შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს.');
-  try {
-    const [p, s, ph] = token.split('.'), data = unb64u(p);
-    const key = await crypto.subtle.importKey('jwk', UNI_PUB, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-    if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64u(s), data)) throw new Error('signature');
-    const c = JSON.parse(new TextDecoder().decode(data)); if (c.k !== 'i') throw new Error('kind');
-    let photo = '';
-    if (c.h && ph) { const bytes = unb64u(ph), h = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)); if (h !== c.h) throw new Error('photo'); photo = URL.createObjectURL(new Blob([FACE_HEAD, bytes, new Uint8Array([0xff, 0xd9])], { type: 'image/jpeg' })); }
-    const age = Math.round(Date.now() / 1000 - c.d);
-    if (age > FRESH) return status('warn', 'კოდი ძველია', `ეს QR-კოდი ${Math.round(age / 60)} წუთის წინ შეიქმნა. სთხოვე სტუდენტს, აჩვენოს ახალი: აპში კოდი ყოველ 30 წამში იცვლება.`);
-    status('ok', 'სტუდენტი ვერიფიცირებულია', 'ჰორიზონტის უნივერსიტეტის აქტიური სტუდენტი.');
-    const rows = [['სტუდენტის ID', c.s], ['პროგრამა', c.p], ['კურსი', c.y], ['GPA', c.g], ['ელფოსტა', c.e]].filter(r => r[1]);
-    out.insertAdjacentHTML('afterend', `<div class="idc"><div class="top"><span class="uni">${esc(UNI)}</span><span class="chip">აქტიური</span></div><div class="who">${photo ? `<img class="ph" src="${photo}" alt="">` : `<span class="ph">${esc(initials(c.n))}</span>`}<span><span class="nm">${esc(c.n)}</span>${c.p ? `<small>${esc(c.p)}</small>` : ''}${c.y ? `<small>${esc(c.y)}</small>` : ''}</span></div></div>
-    ${rows.length ? `<dl class="card">${rows.map(([k, v]) => `<div class="row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
-    <div class="sig">${ICON.lock}<span>ციფრული ხელმოწერა: ${esc(UNI)}. სტუდენტმა თავად აირჩია, რა ჩანდეს ამ გვერდზე.</span></div><p class="age">კოდი შეიქმნა ${Math.max(0, age)} წამის წინ</p>`);
-  } catch {
-    status('bad', 'ბარათი ნამდვილი არ არის', 'ციფრული ხელმოწერა არ ემთხვევა მონაცემებს. ბარათი შეცვლილია ან ყალბია.');
-  }
+  const { state, c, age, ph } = await ID_CHECK.check(token, FRESH);
+  if (state === 'nocrypto') return status('warn', 'შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს.');
+  if (state === 'fake') return status('bad', 'ბარათი ნამდვილი არ არის', 'ციფრული ხელმოწერა არ ემთხვევა მონაცემებს. ბარათი შეცვლილია ან ყალბია.');
+  if (state === 'old') return status('warn', 'კოდი ძველია', `ეს QR-კოდი ${Math.round(age / 60)} წუთის წინ შეიქმნა. სთხოვე სტუდენტს, აჩვენოს ახალი: აპში კოდი ყოველ 30 წამში იცვლება.`);
+  const photo = ph ? ID_CHECK.photo(ph) : '';
+  status('ok', 'სტუდენტი ვერიფიცირებულია', 'ჰორიზონტის უნივერსიტეტის აქტიური სტუდენტი.');
+  const rows = [['სტუდენტის ID', c.s], ['პროგრამა', c.p], ['კურსი', c.y], ['GPA', c.g], ['ელფოსტა', c.e]].filter(r => r[1]);
+  out.insertAdjacentHTML('afterend', `<div class="idc"><div class="top"><span class="uni">${esc(UNI)}</span><span class="chip">აქტიური</span></div><div class="who">${photo ? `<img class="ph" src="${photo}" alt="">` : `<span class="ph">${esc(initials(c.n))}</span>`}<span><span class="nm">${esc(c.n)}</span>${c.p ? `<small>${esc(c.p)}</small>` : ''}${c.y ? `<small>${esc(c.y)}</small>` : ''}</span></div></div>
+  ${rows.length ? `<dl class="card">${rows.map(([k, v]) => `<div class="row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+  <div class="sig">${ICON.lock}<span>ციფრული ხელმოწერა: ${esc(UNI)}. სტუდენტმა თავად აირჩია, რა ჩანდეს ამ გვერდზე.</span></div><p class="age">კოდი შეიქმნა ${Math.max(0, age)} წამის წინ</p>`);
 }
 check();
 addEventListener('hashchange', () => location.reload());
