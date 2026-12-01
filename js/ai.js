@@ -1,6 +1,6 @@
 /* ---------- Relay: the Cloudflare Worker in worker/ answers AI requests and signs codes ---------- */
 /* the Worker's address after `wrangler deploy` (see worker/README.md); empty keeps every feature on its local path */
-const RELAY = '';
+const RELAY = 'https://kampusi-relay.kampusi.workers.dev';
 const RELAY_WAIT = 8000; // a silent relay for this long counts as down
 /* model text uses the app's punctuation: no em dashes */
 const tidy = t => t.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-დან $2-მდე').replace(/\s+[–—-]\s+|\s*[–—]\s*/g, ', ').replace(/,\s*([.,])/g, '$1');

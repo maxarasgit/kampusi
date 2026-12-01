@@ -1,6 +1,6 @@
 /* ---------- Student ID check, shared by id.html and gate.html. Public key only: these pages never sign ---------- */
 const ID_CHECK = (() => {
-  const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "vpDxiTYykVkmeWkAIqL_six6XwGxaUglgq4KikYgPQk", "y": "_17zhFZ-dvT1iENFZO19GzHvC60_hsHvxevpfQFB2Q0"};
+  const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "rVoba_IJ-XPK6AxB_muC01Nc8G8JmiOMdmq_uatOklg", "y": "7abii5RhxBnaQpLhuJ3bre4yfHVO80Q5cvgaRCYj_M8"};
   /* fixed grayscale JPEG header that matches the encoder in the app; the QR carries only the compressed scan */
   const FACE_HEAD = '_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX_wAALCAA4ADgBAREA_8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL_8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4-Tl5ufo6erx8vP09fb3-Pn6_9oACAEBAAA_AA';
   const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));

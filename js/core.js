@@ -285,8 +285,8 @@ function closeSheet() { const s = document.getElementById('sheet'); if (!s.inner
 
 /* ---------- Signatures: the relay signs certificates, the student ID and attendance codes, any phone can check them ---------- */
 /* public keys only: the private keys live in the Worker as secrets (worker/keys.mjs makes new ones) */
-const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "vpDxiTYykVkmeWkAIqL_six6XwGxaUglgq4KikYgPQk", "y": "_17zhFZ-dvT1iENFZO19GzHvC60_hsHvxevpfQFB2Q0"};
-const ATT_PUB = {"kty": "EC", "crv": "P-256", "x": "eG73yiBansyOFwT0kxZetyEa9NZdiy-fWHlGggRXb7Q", "y": "54Ge2k29KfNAfplfOv6rzvKPzNxiPHemFgrHAC9bqoY"};
+const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "rVoba_IJ-XPK6AxB_muC01Nc8G8JmiOMdmq_uatOklg", "y": "7abii5RhxBnaQpLhuJ3bre4yfHVO80Q5cvgaRCYj_M8"};
+const ATT_PUB = {"kty": "EC", "crv": "P-256", "x": "kAjeoTznq3-mGMlu6RVmUs8o7VXYYBxLvOmP0h4usSk", "y": "lkKDk7m6XHt1OYTe-UfbaZNZnfi3bJWRhvMSXIZLIVs"};
 const PUBLIC_BASE = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:' ? new URL('.', location.href).href : 'https://maxarasgit.github.io/kampusi/';
 const b64u = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
