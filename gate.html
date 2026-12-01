@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5">
+<meta name="robots" content="noindex">
+<title>შესასვლელი, კამპუსი</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{--bg:#f2f3f5;--surface:#fff;--fill:#f1f2f4;--line:#e6e7ea;--ink:#0b0c0e;--ink-2:#4b5059;--ink-3:#686e78;--accent:#2457f5;--ok:#16834a;--ok-soft:#e5f4eb;--alert:#dc2f35;--alert-soft:#fdeced}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Google Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit}
+.app{min-height:100%;max-width:1280px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-rows:auto 1fr;gap:16px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;margin-right:auto}.mk{width:32px;height:32px;border-radius:10px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:14px}
+.brand small{display:block;font-weight:400;font-size:13px;color:var(--ink-3);line-height:1.2}
+select{padding:9px 34px 9px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23686e78' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/16px;appearance:none;font-size:15px;font-weight:500;cursor:pointer}
+.clock{font-size:15px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.main{display:grid;gap:16px;align-content:start}
+@media (min-width:860px){.main{grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);align-items:start}}
+.cam{position:relative;aspect-ratio:3/4;max-height:62vh;width:100%;border-radius:22px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#2a2d33,#0b0c0e);display:grid;place-items:center}
+@media (min-width:860px){.cam{aspect-ratio:4/3;max-height:calc(100vh - 120px)}}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cam video.mirror{transform:scaleX(-1)}
+.frame{position:absolute;width:min(62%,340px);aspect-ratio:1;border-radius:24px;box-shadow:0 0 0 2px #ffffffb3,0 0 0 100vmax #0b0c0e59;pointer-events:none}
+.frame i{position:absolute;left:8%;right:8%;top:8%;height:2px;background:var(--accent);box-shadow:0 0 12px var(--accent);animation:scan 2s ease-in-out infinite alternate}
+@keyframes scan{to{top:92%}}
+.cam .say{position:absolute;left:16px;right:16px;bottom:16px;text-align:center;color:#fff;font-weight:500;text-shadow:0 1px 8px #0008}
+.cam .say small{display:block;font-weight:400;color:#ffffffb3}
+.idle{position:relative;display:grid;justify-items:center;gap:14px;text-align:center;color:#fff;padding:24px;max-width:340px}
+.idle svg{width:44px;height:44px;color:#ffffffb3}.idle p{margin:0;color:#ffffffb3;font-size:15px}.idle b{font-size:20px;font-weight:600;line-height:1.3}
+.btn{border:0;border-radius:14px;padding:13px 22px;background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+.side{display:grid;gap:12px;align-content:start}
+.count{background:var(--surface);border-radius:18px;padding:18px 20px;display:flex;align-items:baseline;gap:10px}
+.count b{font-size:56px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}.count span{color:var(--ink-3)}
+.count .no{margin-left:auto;font-size:14px;color:var(--ink-3);text-align:right}
+.log{background:var(--surface);border-radius:18px;padding:4px 16px;list-style:none;margin:0;max-height:calc(100vh - 260px);overflow:auto}
+@media (max-width:859px){.log{max-height:none}}
+.log li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);animation:in .35s ease-out}.log li:last-child{border-bottom:0}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+.ph{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center;font-weight:600;font-size:14px;filter:contrast(1.08)}
+.log .bad .ph{background:var(--alert-soft);color:var(--alert)}.log .ph svg{width:18px;height:18px}
+.log .who{flex:1;min-width:0}.log .who b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.log .who small{display:block;color:var(--ink-3);font-size:13px}
+.log .bad .who small{color:var(--alert)}
+.log time{color:var(--ink-3);font-size:14px;font-variant-numeric:tabular-nums}
+.empty{padding:28px 8px;text-align:center;color:var(--ink-3);font-size:15px}
+.result{position:fixed;inset:0;z-index:10;display:grid;place-items:center;align-content:center;gap:12px;padding:32px 24px calc(48px + env(safe-area-inset-bottom));text-align:center;color:#fff;cursor:pointer;animation:fade .18s ease-out}
+.result[hidden]{display:none}
+.result.ok{background:var(--ok)}.result.bad{background:var(--alert)}
+@keyframes fade{from{opacity:0}}
+.result .big{width:min(44vw,220px);aspect-ratio:1;border-radius:50%;object-fit:cover;background:#ffffff26;display:grid;place-items:center;font-size:min(14vw,72px);font-weight:600;box-shadow:0 0 0 6px #ffffff40;animation:pop .4s cubic-bezier(.2,1.4,.4,1)}
+.result .big svg{width:45%;height:45%}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+.result h1{margin:12px 0 0;font-size:clamp(28px,6vw,48px);line-height:1.15;font-weight:600}
+.result p{margin:0;font-size:clamp(17px,2.6vw,22px);color:#ffffffd9;max-width:560px}.result .sid{white-space:nowrap;font-variant-numeric:tabular-nums}
+.result .tag{margin-top:8px;padding:6px 14px;border-radius:999px;background:#ffffff26;font-size:15px;font-weight:500}
+.result .left{position:absolute;left:0;bottom:0;height:6px;background:#ffffff80;animation:drain linear forwards}
+@keyframes drain{from{width:100%}to{width:0}}
+@media (prefers-reduced-motion:reduce){.frame i,.log li,.result,.result .big{animation:none}.result .left{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><span class="mk" aria-hidden="true">კ</span><span>კამპუსი<small>შესასვლელის სკანერი</small></span></div>
+    <span class="clock" id="clock"></span>
+    <label><select id="gate" aria-label="შესასვლელი"></select></label>
+  </header>
+  <div class="main">
+    <section class="cam" id="cam" aria-live="polite"></section>
+    <aside class="side">
+      <div class="count"><b id="n">0</b><span>დღეს შევიდა</span><span class="no" id="no"></span></div>
+      <ul class="log" id="log" aria-label="დღევანდელი შესვლები"></ul>
+    </aside>
+  </div>
+</div>
+<div class="result" id="result" role="alert" hidden></div>
+<script src="vendor/jsQR.js"></script>
+<script src="js/idcheck.js"></script>
+<script>
+/* A gate scans the student ID QR from the app, checks signature, photo and age, refuses reuse, and logs entries */
+const GATES = { main: 'მთავარი შესასვლელი', library: 'ბიბლიოთეკა', dorm: 'საერთო საცხოვრებელი' };
+const MAX_AGE = 60, SHOW_OK = 2500, SHOW_BAD = 3500, SAME_CODE_PAUSE = 6000, STORE = 'kampusi-gate';
+const REASON = {
+  fake: ['ყალბი ბარათი', 'ციფრული ხელმოწერა ან ფოტო არ ემთხვევა. ეს კოდი უნივერსიტეტს არ შეუქმნია.'],
+  old: ['კოდის ვადა გავიდა', 'კოდი წუთზე ძველია. სთხოვე სტუდენტს, გახსნას ბარათი აპში და აჩვენოს ახალი.'],
+  used: ['კოდი უკვე გამოყენებულია', 'ამ კოდით აქ უკვე შევიდნენ. სტუდენტმა უნდა აჩვენოს ახალი კოდი აპიდან.'],
+  nophoto: ['ბარათზე ფოტო არ ჩანს', 'შესასვლელთან ბარათს ფოტო სჭირდება. სტუდენტმა აპში, ბარათის პარამეტრებში, ჩართოს ფოტოს ჩვენება.'],
+};
+const ICON = {
+  cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
+  no: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const initials = n => n.split(' ').map(p => p[0]).join('').slice(0, 2);
+const hhmm = ts => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const today = ts => new Date(ts).toDateString() === new Date().toDateString();
+
+/* ---------- State: chosen gate, entry log and the codes already used at each gate ---------- */
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && GATES[s.gate]) return { log: [], used: {}, ...s }; } catch { /* storage unavailable */ }
+  return { gate: 'main', log: [], used: {} };
+}
+const st = load();
+function persist() {
+  const now = Date.now();
+  st.log = st.log.filter(e => now - e.ts < 2 * 864e5).slice(0, 500);
+  for (const g of Object.keys(st.used)) for (const [k, ts] of Object.entries(st.used[g])) if (now - ts > 10 * 60e3) delete st.used[g][k];
+  try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* storage unavailable */ }
+}
+const photos = {};
+const photoOf = ph => ph ? photos[ph] ||= ID_CHECK.photo(ph) : '';
+const face = (e, cls) => e.ph ? `<img class="${cls}" src="${photoOf(e.ph)}" alt="">` : `<span class="${cls}">${esc(initials(e.n))}</span>`;
+
+function drawLog() {
+  const mine = st.log.filter(e => e.g === st.gate && today(e.ts)), ins = mine.filter(e => e.ok).length, refused = mine.length - ins;
+  $('n').textContent = ins;
+  $('no').textContent = refused ? `უარყოფილი: ${refused}` : '';
+  $('log').innerHTML = mine.length ? mine.slice(0, 60).map(e => e.ok
+    ? `<li>${face(e, 'ph')}<span class="who"><b>${esc(e.n)}</b><small>${esc([e.s, e.p].filter(Boolean).join(', ') || 'სტუდენტი')}</small></span><time>${hhmm(e.ts)}</time></li>`
+    : `<li class="bad"><span class="ph">${ICON.no}</span><span class="who"><b>${esc(e.n || 'უცნობი ბარათი')}</b><small>${esc(REASON[e.why][0])}</small></span><time>${hhmm(e.ts)}</time></li>`).join('')
+    : '<li class="empty">დღეს ჯერ არავინ შესულა. დაასკანერე სტუდენტის ბარათის QR-კოდი.</li>';
+}
+
+/* ---------- Feedback: a short tone and a vibration ---------- */
+let audio;
+function signal(ok) {
+  try { navigator.vibrate?.(ok ? 60 : [90, 60, 90]); } catch { /* not supported */ }
+  try {
+    audio ||= new AudioContext(); audio.resume();
+    (ok ? [[880, 0], [1320, .11]] : [[240, 0], [240, .22]]).forEach(([f, t]) => {
+      const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + t;
+      o.type = ok ? 'sine' : 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(ok ? .3 : .12, at + .01); g.gain.exponentialRampToValueAtTime(.0001, at + .17);
+      o.connect(g).connect(audio.destination); o.start(at); o.stop(at + .18);
+    });
+  } catch { /* no audio */ }
+}
+
+/* ---------- Full-screen result, then back to scanning ---------- */
+let shown = null;
+function show(e) {
+  const r = $('result'), ms = e.ok ? SHOW_OK : SHOW_BAD;
+  r.className = `result ${e.ok ? 'ok' : 'bad'}`;
+  r.innerHTML = e.ok
+    ? `${face(e, 'big')}<h1>${esc(e.n)}</h1>${e.p ? `<p>${esc(e.p)}</p>` : ''}${e.s ? `<p class="sid">${esc(e.s)}</p>` : ''}<span class="tag">შესვლა ნებადართულია, ${hhmm(e.ts)}</span><i class="left" style="animation-duration:${ms}ms"></i>`
+    : `<span class="big">${ICON.no}</span><h1>${esc(REASON[e.why][0])}</h1><p>${esc(REASON[e.why][1])}</p>${e.n ? `<span class="tag">${esc(e.n)}</span>` : ''}<i class="left" style="animation-duration:${ms}ms"></i>`;
+  r.hidden = false; signal(e.ok);
+  clearTimeout(shown); shown = setTimeout(hide, ms);
+}
+function hide() { clearTimeout(shown); shown = null; $('result').hidden = true; }
+$('result').onclick = hide;
+
+/* ---------- One scanned code ---------- */
+let last = { text: '', at: 0 }, hint = '', hintOff = 0, busy = false;
+async function onCode(text) {
+  if (busy || (text === last.text && Date.now() - last.at < SAME_CODE_PAUSE)) return;
+  last = { text, at: Date.now() };
+  const token = ID_CHECK.fromText(text);
+  if (!token) { hint = 'ეს სტუდენტის ბარათის კოდი არ არის'; drawCam(); clearTimeout(hintOff); hintOff = setTimeout(() => { hint = ''; drawCam(); }, SAME_CODE_PAUSE); return; }
+  hint = '';
+  busy = true;
+  const r = await ID_CHECK.check(token, MAX_AGE), c = r.c || {};
+  busy = false;
+  const used = st.used[st.gate] ||= {};
+  const why = r.state === 'ok' ? (!r.ph ? 'nophoto' : used[r.id] ? 'used' : '') : r.state === 'old' ? 'old' : 'fake';
+  const e = { g: st.gate, ts: Date.now(), ok: !why, n: c.n || '', s: c.s || '', p: c.p || '', ph: why ? '' : r.ph };
+  if (why) e.why = why; else used[r.id] = e.ts;
+  st.log.unshift(e); persist(); drawLog(); show(e);
+  last.at = Date.now() + (e.ok ? SHOW_OK : SHOW_BAD);
+}
+
+/* ---------- Camera ---------- */
+let cam = null, camErr = '';
+function drawCam() {
+  const box = $('cam');
+  if (cam) {
+    if (!box.querySelector('video')) { box.innerHTML = '<video playsinline muted></video><div class="frame"><i></i></div><div class="say"></div>'; const v = box.querySelector('video'); v.srcObject = cam.stream; v.classList.toggle('mirror', cam.mirror); v.play().catch(() => {}); }
+    box.querySelector('.say').innerHTML = hint ? `${esc(hint)}<small>მიუშვირე აპში გახსნილი სტუდენტის ბარათი</small>` : `მიუშვირე სტუდენტის ბარათის QR-კოდი<small>${esc(GATES[st.gate])}</small>`;
+    return;
+  }
+  box.innerHTML = `<div class="idle">${ICON.cam}<b>${esc(camErr ? camErr : 'სკანერი გამორთულია')}</b><p>${camErr ? 'შეამოწმე კამერის ნებართვა ბრაუზერში და სცადე თავიდან.' : 'ჩართე კამერა და მიუშვირე სტუდენტის ბარათის QR-კოდი აპიდან.'}</p><button class="btn" id="start">${camErr ? 'თავიდან ცდა' : 'სკანერის ჩართვა'}</button></div>`;
+  $('start').onclick = start;
+}
+async function start() {
+  if (!window.crypto?.subtle) { camErr = 'ეს ბრაუზერი ხელმოწერას ვერ ამოწმებს'; return drawCam(); }
+  if (!navigator.mediaDevices?.getUserMedia) { camErr = 'კამერა მიუწვდომელია'; return drawCam(); }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } }, audio: false });
+    const facing = stream.getVideoTracks()[0]?.getSettings().facingMode;
+    cam = { stream, mirror: facing !== 'environment', raf: 0, at: 0 }; camErr = ''; drawCam();
+    const v = $('cam').querySelector('video'), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+    const loop = t => {
+      cam.raf = requestAnimationFrame(loop);
+      if (!$('result').hidden || t - cam.at < 120 || v.readyState < 2) return;
+      cam.at = t;
+      /* the ID code is dense, so read the centre square the frame points at, at full camera detail */
+      const side = Math.min(v.videoWidth, v.videoHeight);
+      cv.width = cv.height = Math.min(side, 1080);
+      g.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, cv.width, cv.width);
+      const q = jsQR(g.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+      if (q?.data) onCode(q.data);
+    };
+    cam.raf = requestAnimationFrame(loop);
+    stream.getVideoTracks()[0].onended = () => { cancelAnimationFrame(cam.raf); cam = null; camErr = 'კამერა გაითიშა'; drawCam(); };
+  } catch (e) {
+    camErr = e?.name === 'NotAllowedError' ? 'კამერაზე წვდომა დაბლოკილია' : e?.name === 'NotFoundError' ? 'კამერა ვერ მოიძებნა' : 'კამერა ვერ ჩაირთო';
+    drawCam();
+  }
+}
+
+/* ---------- Gate choice and clock ---------- */
+$('gate').innerHTML = Object.entries(GATES).map(([k, v]) => `<option value="${k}"${k === st.gate ? ' selected' : ''}>${esc(v)}</option>`).join('');
+$('gate').onchange = e => { st.gate = e.target.value; persist(); drawLog(); drawCam(); };
+const tick = () => { $('clock').textContent = hhmm(Date.now()); };
+tick(); setInterval(tick, 10e3);
+setInterval(drawLog, 60e3);
+drawLog(); drawCam();
+navigator.permissions?.query({ name: 'camera' }).then(p => { if (p.state === 'granted') start(); }).catch(() => {});
+</script>
+</body>
+</html>
