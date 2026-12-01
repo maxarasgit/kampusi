@@ -24,6 +24,13 @@ async function relay(path, body, onChunk) {
   } finally { clearTimeout(timer); }
 }
 
+/* an AI text types itself into a field, unless the visitor asked for less motion */
+async function typeInto(el, text) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { el.value = text; return; }
+  for (let n = 0; n < text.length && el.isConnected; n += 6) { el.value = text.slice(0, n); await new Promise(r => setTimeout(r, 16)); }
+  if (el.isConnected) el.value = text;
+}
+
 /* Gemini through the relay, or the feature's local path on any error, timeout or rate limit.
    onText receives the text so far while it streams; the promise resolves to the final text. */
 async function ai(feature, input, fallback, onText) {

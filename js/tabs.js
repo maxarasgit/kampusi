@@ -17,7 +17,7 @@ function vStart() {
 const SVC = {
   calendar: [IC.cal, 'კალენდარი'], exams: [IC.doc, 'გამოცდები'], grades: [IC.star, 'ნიშნები'], wallet: [IC.wallet, 'დოკუმენტები'],
   swap: [IC.swap, 'ჯგუფის გაცვლა'], electives: [IC.book, 'არჩევითი საგნები'], abroad: [IC.globe, 'სწავლა უცხოეთში'], scan: [IC.qr, 'დასწრება'],
-  jobs: [IC.career, 'ვაკანსიები'], challenges: [IC.up, 'გამოწვევები'], cv: [IC.doc, 'CV'], interview: [IC.mic, 'გასაუბრება'], mentors: [IC.mentor, 'მენტორები'], recs: [IC.share, 'რეკომენდაციები'],
+  jobs: [IC.career, 'ვაკანსიები'], challenges: [IC.up, 'გამოწვევები'], cv: [IC.doc, 'CV'], interview: [IC.mic, 'გასაუბრება'], mentors: [IC.mentor, 'მენტორები'], recos: [IC.share, 'რეკომენდაციები'],
   work: [IC.career, 'სამუშაო'], funds: [IC.money, 'დაფინანსება'], pay: [IC.wallet, 'საფასური'],
   events: [IC.star, 'ღონისძიებები'], canteen: [IC.cup, 'სასადილო'], community: [IC.chat, 'ბლოგი'], clubs: [IC.users, 'კლუბები'], rewards: [IC.gift, 'შეთავაზებები'], news: [IC.bell, 'სიახლეები'],
   chat: [IC.chat, 'მენეჯერი'], ai: [IC.ai, 'AI ასისტენტი'], inbox: [IC.chat, 'ჩატები'], profile: [IC.qr, 'სტუდენტის ID']
@@ -70,7 +70,7 @@ function vCareer() {
   <div class="row between"><span><small>პროფილი კომპანიებისთვის</small><b class="tc-state${S.talent.visible ? ' on' : ''}"><i></i>${S.talent.visible ? 'კომპანიები გხედავენ' : 'დამალულია'}</b></span><span class="chev" aria-hidden="true">›</span></div>
   <div class="tc-stats"><div><span class="stat md">${S.talent.visible ? S.talent.views : 0}</span><small>ნახვა ამ კვირაში</small></div><div><span class="stat md">${S.talent.visible ? S.talent.searches : 0}</span><small>ძიებაში გამოჩნდი</small></div><div><span class="stat md">${sk.length}</span><small>უნარი დადასტურდა</small></div></div>
   <div class="tc-skills">${sk.slice(0, 3).map(s => `<span>${esc(s.name)}</span>`).join('')}${sk.length > 3 ? `<span class="more-n">+${sk.length - 3}</span>` : ''}</div></button>
-  ${svcGrid(['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recs'], {}, 'კარიერის სერვისები')}
+  ${svcGrid(['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recos'], {}, 'კარიერის სერვისები')}
   ${inv.length ? `<h2>მოწვევები გასაუბრებაზე</h2><div class="list">${inv.map(i => `<button class="item" data-a="open" data-v="invite" data-id="${i.id}"><span class="avatar sq">${esc(i.org.slice(0, 1))}</span><span class="grow"><span class="t">${esc(i.org.replace(/ \(.+\)/, ''))}</span><small>${esc(i.role)}</small></span>${i.status === 'accepted' ? `<span class="pill ok">${fmtDate(i.slot)}, ${fmtTime(i.slot)}</span>` : '<span class="pill blue">ახალი</span>'}</button>`).join('')}</div>` : ''}`;
 }
 function vMoney() {
@@ -104,7 +104,7 @@ function vNews() {
   return backBar('სიახლეები') + `<p class="sub">უნივერსიტეტის განცხადებები. AI ამოკლებს, სრული ტექსტი ერთი შეხებით იხსნება.</p><div class="list">${S.feed.map(f => `<details class="item news"><summary><span class="row between"><small>${esc(f.from)}</small><small>${fmtDate(f.ts)}</small></span><span class="feed-ai">${esc(f.ai)}</span><span class="ai-tag">${IC.ai} AI-ის შეჯამება, შეეხე სრულ ტექსტს</span></summary><p class="news-body"><b>${esc(f.title)}.</b> ${esc(f.body)}</p></details>`).join('')}</div>`;
 }
 function scEditSheet() {
-  const groups = [['სწავლა', ['calendar', 'exams', 'copilot', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad']], ['კარიერა', ['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recs']], ['ფინანსები', ['work', 'funds', 'pay']], ['კამპუსი', ['events', 'canteen', 'community', 'clubs', 'rewards', 'news']], ['სხვა', ['chat', 'ai', 'inbox', 'profile']]];
+  const groups = [['სწავლა', ['calendar', 'exams', 'copilot', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad']], ['კარიერა', ['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recos']], ['ფინანსები', ['work', 'funds', 'pay']], ['კამპუსი', ['events', 'canteen', 'community', 'clubs', 'rewards', 'news']], ['სხვა', ['chat', 'ai', 'inbox', 'profile']]];
   openSheet(`<div class="row between"><h3>სწრაფი წვდომა</h3><span class="pill${S.shortcuts.length === SHORTCUT_MAX ? ' blue' : ''}">${S.shortcuts.length}/${SHORTCUT_MAX}</span></div><p class="muted">აირჩიე ${SHORTCUT_MAX} სერვისი დღეს გვერდისთვის.</p>
   ${groups.map(([g, keys]) => `<small class="pick-h">${g}</small><div class="sc-pick">${keys.map(k => { const on = S.shortcuts.includes(k); return `<button class="chip${on ? ' on' : ''}" data-a="scToggle" data-v="${k}" aria-pressed="${on}">${SVC[k][1]}</button>`; }).join('')}</div>`).join('')}
   <button class="btn block" data-a="closeSheet">მზადაა</button>`);

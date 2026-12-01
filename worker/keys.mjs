@@ -15,7 +15,7 @@ const uni = await pair(), att = await pair();
 writeFileSync(`${root}worker/.secrets.json`, JSON.stringify({ UNI_KEY: JSON.stringify(uni.priv), ATT_KEY: JSON.stringify(att.priv) }, null, 2) + '\n', { mode: 0o600 });
 
 const jwk = k => JSON.stringify(k).replace(/,/g, ', ').replace(/":/g, '": ');
-const PAGES = { 'js/core.js': { UNI_PUB: uni, ATT_PUB: att }, 'js/idcheck.js': { UNI_PUB: uni }, 'verify.html': { UNI_PUB: uni } };
+const PAGES = { 'js/core.js': { UNI_PUB: uni, ATT_PUB: att }, 'js/idcheck.js': { UNI_PUB: uni }, 'verify.html': { UNI_PUB: uni }, 'letter.html': { UNI_PUB: uni } };
 for (const [file, names] of Object.entries(PAGES)) {
   let src = readFileSync(root + file, 'utf8');
   for (const [name, k] of Object.entries(names)) {

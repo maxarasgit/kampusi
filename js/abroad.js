@@ -6,11 +6,11 @@ function vAbroad() {
 function vAbroadItem(id) {
   const a = ABROAD.find(x => x.id === id); if (!a) return backBar('პროგრამა');
   const st = (S.abroad[id] ||= {}), ok = eligible(a.req);
-  const recOk = S.recs.some(r => r.status === 'approved'), recAsked = S.recs.length > 0;
+  const recOk = recoDone().length > 0, recAsked = S.reco.length > 0;
   const steps = [
     { t: 'ინგლისური ტრანსკრიპტი', sub: st.transcript ? 'მზადაა, QR-კოდით' : 'ერთი შეხებით, უფასოდ', on: !!st.transcript, btn: st.transcript ? '' : `<button class="btn sm" data-a="abroadTranscript" data-id="${id}">მიღება</button>` },
     { t: 'განაცხადის ფორმა', sub: st.form?.done ? 'შევსებულია, PDF მზადაა' : 'ივსება შენი პროფილით, ნიშნებით და CV-თი', on: !!st.form?.done, btn: `<button class="btn sm${st.form?.done ? ' ghost' : ''}" data-a="open" data-v="appForm" data-id="${id}">${st.form?.done ? 'ნახვა' : 'შევსება'}</button>` },
-    { t: 'რეკომენდაცია ლექტორისგან', sub: recOk ? 'დადასტურებულია' : recAsked ? 'ლექტორს გაეგზავნა' : 'მოითხოვე ერთი შეხებით', on: recAsked, btn: recAsked ? '' : '<button class="btn sm" data-a="open" data-v="recNew">მოთხოვნა</button>' }
+    { t: 'რეკომენდაცია ლექტორისგან', sub: recOk ? 'დადასტურებულია' : recAsked ? 'ლექტორს გაეგზავნა' : 'მოითხოვე ერთი შეხებით', on: recAsked, btn: recAsked ? '' : '<button class="btn sm" data-a="open" data-v="recoNew">მოთხოვნა</button>' }
   ];
   const done = steps.filter(s => s.on).length;
   return backBar(a.name) + `<p class="sub">${esc(a.host)}, ${esc(a.when)}</p>

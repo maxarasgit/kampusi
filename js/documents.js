@@ -82,7 +82,7 @@ function walletDocs() {
   const d = [{ key: 'card', t: 'ციფრული სტუდენტის ბარათი', sub: passIn().length ? `ID ${ME.id}, ${passIn().map(k => WALLETS[k]).join(' და ')}-ში` : `ID ${ME.id}`, v: 'profile', kind: 'ბარათი' }];
   S.certs.filter(c => c.status === 'ready').forEach(c => d.push({ key: `cert:${c.id}`, t: c.typeName, sub: `${c.purpose}, ${c.lang}`, v: 'cert', id: c.id, kind: 'ცნობა', share: true }));
   d.push({ key: 'cv', t: 'CV ვერიფიცირებული უნარებით', sub: `${skills().length} უნარი, ავტომატურად განახლებადი`, v: 'cv', kind: 'CV', share: true });
-  S.recs.filter(r => r.status === 'approved').forEach(r => d.push({ key: `rec:${r.id}`, t: `რეკომენდაცია: ${LECTURERS[r.lect].name}`, sub: r.purpose, v: 'rec', id: r.id, kind: 'წერილი', share: true }));
+  recoDone().forEach(r => d.push({ key: `reco:${r.id}`, t: `რეკომენდაცია: ${LECTURERS[r.teacher].name}`, sub: RECO.PURPOSES[r.purpose], v: 'reco', id: r.id, kind: 'წერილი', share: true }));
   S.apps.filter(a => a.status === 'approved').forEach(a => d.push({ key: `app:${a.id}`, t: `${a.type}: დაკმაყოფილდა`, sub: 'უნივერსიტეტის გადაწყვეტილება', v: 'app', id: a.id, kind: 'გადაწყვეტილება', share: true }));
   myTickets().forEach(({ t, e }) => d.push({ key: `tk:${t.id}`, t: e.title, sub: `ბილეთი, ${fmtDate(e.ts)}`, v: 'ticket', id: t.id, kind: 'ბილეთი' }));
   S.vouchers.filter(v => !v.used).forEach(v => d.push({ key: `vc:${v.id}`, t: REWARDS.find(r => r.id === v.rw).title, sub: 'ვაუჩერი', v: 'voucher', id: v.id, kind: 'ვაუჩერი' }));

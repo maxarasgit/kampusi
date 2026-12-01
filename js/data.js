@@ -242,7 +242,7 @@ function seed() {
       { id: 'p3', label: 'III შენატანი', due: at(95), amount: 1125, paid: false },
       { id: 'p4', label: 'IV შენატანი', due: at(185), amount: 1125, paid: false }
     ],
-    recs: [],
+    reco: [],
     applied: {},
     drafts: {},
     interview: null,

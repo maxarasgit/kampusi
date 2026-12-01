@@ -16,6 +16,7 @@ window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k
 const click = sel => { const el = doc.querySelector(sel); if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); };
 const submit = (sel, vals = {}) => { const f = doc.querySelector(sel); if (!f) throw new Error('missing ' + sel); for (const [k, v] of Object.entries(vals)) f.elements[k].value = v; f.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, max = 9000) => { for (let t = 0; t < max && !fn(); t += 100) await wait(100); return !!fn(); };
 const open = (v, id) => { const b = doc.createElement('button'); b.dataset.a = 'open'; b.dataset.v = v; if (id) b.dataset.id = id; doc.body.appendChild(b); b.click(); b.remove(); };
 const home = () => { let k = 0; while (doc.querySelector('header .back') && k++ < 10) click('header .back'); };
 const S = () => JSON.parse(window.localStorage.getItem('kampusi'));
@@ -24,7 +25,7 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
 (async () => {
   await wait(300); click('[data-a=start]'); await wait(500);
   for (const t of ['today', 'study', 'career', 'money', 'campus']) { click(`[data-a=tab][data-v=${t}]`); if (!doc.querySelector('h1')) throw new Error('no h1 ' + t); dash(); }
-  const subs = [['needs'], ['work'], ['funds'], ['news'], ['perks'], ['notifs'], ['ai'], ['chat'], ['course', 'CS301'], ['tutor', 'CS301'], ['copilot'], ['lecNew'], ['lecture', 'gone'], ['calendar'], ['wallet'], ['canteen'], ['inbox'], ['dm', 'dm1'], ['search'], ['swap'], ['electives'], ['grades'], ['exams'], ['group', 'CS301'], ['certNew'], ['appNew'], ['requests'], ['app', 'a0'], ['abroad'], ['abroadItem', 'ab1'], ['abroadItem', 'ab3'], ['pay'], ['perks'], ['gig', 'gig1'], ['gig', 'gig2'], ['tutoring'], ['fund', 'f-it'], ['fund', 'f-uni'], ['cv'], ['profile'], ['invite', 'iv1'], ['recs'], ['recNew'], ['jobs'], ['job', 'j1'], ['interview'], ['mentors'], ['events'], ['community'], ['post', 'p1'], ['postNew'], ['clubs'], ['club', 'bb'], ['clubNew'], ['scan'], ['rewards'], ['profile'], ['personal'], ['notifSettings'], ['privacy'], ['security'], ['help'], ['about'], ['talent'], ['challenges'], ['challenge', 'ch1'], ['club', 'deb']];
+  const subs = [['needs'], ['work'], ['funds'], ['news'], ['perks'], ['notifs'], ['ai'], ['chat'], ['course', 'CS301'], ['tutor', 'CS301'], ['copilot'], ['lecNew'], ['lecture', 'gone'], ['calendar'], ['wallet'], ['canteen'], ['inbox'], ['dm', 'dm1'], ['search'], ['swap'], ['electives'], ['grades'], ['exams'], ['group', 'CS301'], ['certNew'], ['appNew'], ['requests'], ['app', 'a0'], ['abroad'], ['abroadItem', 'ab1'], ['abroadItem', 'ab3'], ['pay'], ['perks'], ['gig', 'gig1'], ['gig', 'gig2'], ['tutoring'], ['fund', 'f-it'], ['fund', 'f-uni'], ['cv'], ['profile'], ['invite', 'iv1'], ['recos'], ['recoNew'], ['jobs'], ['job', 'j1'], ['interview'], ['mentors'], ['events'], ['community'], ['post', 'p1'], ['postNew'], ['clubs'], ['club', 'bb'], ['clubNew'], ['scan'], ['rewards'], ['profile'], ['personal'], ['notifSettings'], ['privacy'], ['security'], ['help'], ['about'], ['talent'], ['challenges'], ['challenge', 'ch1'], ['club', 'deb']];
   for (const [v, id] of subs) { home(); open(v, id); if (!doc.querySelector('h1') && !doc.querySelector('.chat') && !doc.querySelector('.idcard') && !doc.querySelector('.search-bar')) throw new Error('empty ' + v); dash(); }
   home();
   // tutor: cards, quiz, plan, ask
@@ -57,6 +58,25 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   submit('form[data-f=appForm]'); console.log('form born check', doc.querySelector('.notice[role=alert]').textContent, !form().done);
   doc.getElementById('ff-born').value = '2003-05-14'; submit('form[data-f=appForm]'); console.log('form saved', !!form().done, form().v.born, doc.querySelector('.count.ok').textContent, doc.querySelector('[data-a=abroadSubmit]').disabled);
   click('[data-a=open][data-v=appForm]'); console.log('form reopened', doc.getElementById('ff-citizen').value, doc.getElementById('ffLetter').value.length > 100); dash();
+  // recommendation letters: request, live status from the simulated lecturer, signed letter, wallet, CV and the declined state
+  window.TextEncoder = TextEncoder; Object.defineProperty(window.crypto, 'subtle', { value: require('crypto').webcrypto.subtle }); // jsdom has neither
+  const signed = []; window.fetch = async (url, init) => { if (String(url).endsWith('/sign/letter')) { signed.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ tok: 'e30.AA' }) }; } return { ok: false, status: 503 }; };
+  home(); open('recos'); console.log('reco empty', !!doc.querySelector('.card.empty'));
+  open('recoNew'); submit('form[data-f=reco]', { org: 'x', reason: 'მოკლე' }); console.log('reco invalid', doc.querySelector('.notice[role=alert]').textContent, S().reco.length === 0); dash();
+  click('[data-a=recoWrite]'); await until(() => !doc.querySelector('[data-a=recoWrite]').disabled); console.log('reco ai reason', doc.getElementById('rr').value.length > 100, doc.getElementById('rr').value.includes('„'));
+  doc.getElementById('ro').value = 'ბერლინის ტექნიკური უნივერსიტეტი'; doc.getElementById('rp').value = '1'; doc.getElementById('rc').value = 'CS210';
+  submit('form[data-f=reco]'); await until(() => S().reco.length); const rq = S().reco[0]; console.log('reco sent', S().reco.length, rq.status, rq.teacher === 'L1', rq.profile.grades.length, rq.profile.grades[0].letter, !!rq.profile.cv, /^[\da-f-]{36}$/.test(rq.id), text().includes('გაგზავნილია')); dash();
+  console.log('reco seen', await until(() => S().reco[0].status === 'seen'));
+  console.log('reco accepted', await until(() => S().reco[0].status === 'accepted'), doc.querySelectorAll('.steps li.done').length, S().notifs[0].text.includes('დათანხმდა')); dash();
+  console.log('reco ready', await until(() => S().reco[0].status === 'ready')); const done = S().reco[0];
+  console.log('reco letter', done.text.includes('ლევან კაპანაძე'), done.text.includes('ბერლინის'), done.ready > done.decided, done.tok === 'e30.AA', !!doc.querySelector('.verify-link'), !!doc.querySelector('[data-a=recoPdf]'), S().notifs[0].text.includes('მზადაა'), signed.length === 1 && signed[0].i === done.id && signed[0].l === 'L1' && signed[0].c === 'CS210' && signed[0].p === 1 && signed[0].h.length === 22); dash();
+  home(); open('wallet'); console.log('reco wallet', text().includes('რეკომენდაცია: ლევან კაპანაძე'));
+  open('cv'); console.log('reco cv', text().includes('რეკომენდაცია: ლევან კაპანაძე'));
+  open('abroadItem', 'ab1'); console.log('reco abroad', text().includes('დადასტურებულია'));
+  home(); open('recos'); console.log('reco list', doc.querySelectorAll('.list .item').length, text().includes('მზადაა'));
+  window.eval("Object.assign(S.reco[0], { status: 'declined', note: 'ამ წელს ვერ მოვახერხებ', ready: 0, text: '', tok: '' }); render()"); open('reco', S().reco[0].id);
+  console.log('reco declined', !!doc.querySelector('.steps li.fail'), doc.querySelectorAll('.steps li').length === 3, text().includes('ამ წელს ვერ მოვახერხებ'), !!doc.querySelector('[data-a=open][data-v=recoNew]'), !doc.querySelector('[data-a=recoPdf]')); dash();
+  delete window.fetch;
   // invite
   home(); open('invite', 'iv1'); click('[data-a=inviteAccept]'); console.log('invite', !!doc.querySelector('.card.success'));
   // community
@@ -141,7 +161,7 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   // search
   home(); open('search'); const qi = doc.getElementById('q'); qi.value = 'ბაზ'; qi.dispatchEvent(new window.Event('input', { bubbles: true })); console.log('search hits', doc.querySelectorAll('#searchResults [data-a=searchOpen]').length); click('[data-a=searchOpen]');
   // older flows
-  home(); open('ai'); click('[data-a=aiAsk]'); await wait(50); console.log('ai msgs', doc.querySelectorAll('.bub').length);
+  home(); open('ai'); await say('მადლობა'); click('[data-a=aiAsk]'); await wait(50); console.log('ai msgs', doc.querySelectorAll('.bub').length);
   home(); open('certNew'); submit('form[data-f=cert]'); await wait(2400); console.log('cert', !!doc.getElementById('certCanvas'));
   home(); open('club', 'bb'); click('[data-a=join]'); click('[data-a=vote]');
   home(); click('[data-a=tab][data-v=today]'); console.log('needs', [...doc.querySelectorAll('.list .item .t')].slice(0, 5).map(x => x.textContent).join(' | '));
