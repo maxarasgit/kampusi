@@ -1,5 +1,6 @@
 // Relay checks with fresh keys and a fake Gemini: node tests/worker.mjs
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import worker from '../worker/src/index.js';
 
 const ORIGIN = 'https://maxarasgit.github.io';
@@ -7,6 +8,11 @@ const pair = async () => {
   const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   return { priv: JSON.stringify(await crypto.subtle.exportKey('jwk', k.privateKey)), pub: k.publicKey };
 };
+/* the relay's one line per model attempt goes to lines, so the run stays readable */
+const lines = [], consoleLog = console.log;
+console.log = (...a) => typeof a[0] === 'string' && a[0].startsWith('ai ') ? lines.push(a[0]) : consoleLog(...a);
+/* a clock the fake Gemini can move forward, to test the time budgets without waiting */
+let clock = 0; const realNow = Date.now; Date.now = () => realNow() + clock;
 const uni = await pair(), att = await pair();
 let limited = false;
 /* in-memory KV that records every write and its expiry */
@@ -26,8 +32,9 @@ const settle = async () => { while (pending.length) await pending.shift(); };
 const env = { ORIGIN, PHOTOS, STATE, GEMINI_MODELS: 'flash-a, flash-b,gemma-c', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
 
 /* fake Gemini: one event split across two network chunks, then a second event. gemini maps a model to the status it answers
-   ('hang' never answers); text replaces the answer. The model list comes in two pages. */
-let gemini = {}, text = '', seen, tried = [];
+   (an object adds a delay before answering, a stall that gives no words, or takes: milliseconds on the clock; 'empty' ends at once); text replaces the answer.
+   The model list comes in two pages. */
+let gemini = {}, text = '', seen, tried = [], sent = [];
 const listPages = [
   { models: [{ name: 'models/flash-a', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-9-flash-extra', supportedGenerationMethods: ['generateContent', 'countTokens'] }, { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }, { name: 'models/gemini-9-pro', supportedGenerationMethods: ['generateContent'] }], nextPageToken: 'p2' },
   { models: ['gemini-9-flash-image', 'gemini-9-flash-live', 'gemini-robotics-er-9', 'gemini-9-flash-tts', 'gemini-9-native-audio', 'gemini-9-computer-use', 'gemma-9-it'].map(n => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) },
@@ -38,10 +45,13 @@ const limit = quotaId => ({ status: 429, body: { error: { code: 429, status: 'RE
 const DAILY = limit('GenerateRequestsPerDayPerProjectPerModel-FreeTier'), MINUTE = limit('GenerateRequestsPerMinutePerProjectPerModel-FreeTier');
 globalThis.fetch = async (url, init) => {
   if (url.includes('?pageSize')) { if (!url.includes('pageToken')) listCalls++; return Response.json(listPages[url.includes('pageToken=p2') ? 1 : 0]); }
-  const model = url.match(/models\/([\w.-]+):/)[1], answer = gemini[model] ?? 200, status = answer.status ?? answer;
+  const model = url.match(/models\/([\w.-]+):/)[1], answer = gemini[model] ?? 200, status = typeof answer === 'number' ? answer : answer.status ?? 200;
   seen = { url, headers: init.headers, body: JSON.parse(init.body) };
-  tried.push(model);
-  if (answer === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  tried.push(model); sent.push({ model, config: seen.body.generationConfig });
+  clock += answer.takes || 0;
+  if (answer.delay) await new Promise((ok, no) => { const t = setTimeout(ok, answer.delay); init.signal.addEventListener('abort', () => { clearTimeout(t); no(new Error('aborted')); }); });
+  if (answer.stall) return new Response(new ReadableStream({ start(c) { init.signal.addEventListener('abort', () => c.error(new Error('aborted'))); } }));
+  if (answer === 'empty') return new Response(new ReadableStream({ start(c) { c.close(); } }));
   if (status !== 200) return new Response(answer.body ? JSON.stringify(answer.body) : 'no', { status });
   const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\n`;
   const first = ev(text || 'გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev(text ? '' : 'ნინო.')];
@@ -100,7 +110,7 @@ check('assistant has its own fixed Georgian system prompt, and the question goes
   assert.match(seen.body.system_instruction.parts[0].text, /ტირე/);
   assert.equal(seen.body.contents[0].parts[0].text, input);
 });
-const ask = async (input = 'კითხვა', feature = 'tutor') => { tried = []; const r = await call('/ai', { feature, input }); const out = [r.status, tried.join(' '), await r.text()]; await settle(); return out; };
+const ask = async (input = 'კითხვა', feature = 'tutor') => { tried = []; lines.length = 0; const r = await call('/ai', { feature, input }); const out = [r.status, tried.join(' '), await r.text()]; await settle(); return out; };
 const spentKeys = () => [...state.keys()].filter(k => k.startsWith('spent:'));
 check('a model that answers 500 or 503 hands over to the next one, and is not marked', async () => {
   gemini = { 'flash-a': 500, 'flash-b': 503 };
@@ -150,11 +160,51 @@ check('only when every model has failed does the relay refuse', async () => {
   assert.deepEqual(await ask('სამი'), [429, '', 'gemini 429'], 'every model is used up: nothing is called');
   assert.deepEqual([...state.keys()].filter(k => k.startsWith('ai:')), [], 'a failure is never cached');
 });
-check('a model that does not start answering in time is skipped, and not marked', async () => {
-  gemini = { 'flash-a': 'hang' };
-  const t = Date.now(), out = await ask();
-  assert.deepEqual(out, [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
-  assert.ok(Date.now() - t < 5000 && spentKeys().length === 0);
+check('first words: a quick feature gives a model 3.5 seconds, a long one 10; a model that is too slow is skipped, not marked', async () => {
+  gemini = { 'flash-a': { stall: true } };
+  const t = Date.now(), quick = await ask('ერთი', 'assistant');
+  assert.deepEqual(quick, [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+  assert.ok(Date.now() - t >= 3400 && Date.now() - t < 5500 && spentKeys().length === 0);
+  assert.match(lines[0], /^ai feature=assistant model=flash-a status=timeout ms=3[5-9]\d\d cache=miss$/);
+  gemini = { 'flash-a': { delay: 4500 } };
+  assert.deepEqual(await ask('ორი', 'copilot'), [200, 'flash-a', 'გამარჯობა, ნინო.']);
+  assert.match(lines[0], /^ai feature=copilot model=flash-a status=200 ms=4[5-9]\d\d cache=miss$/);
+});
+check('time budget: quick features stop trying after 7.5 seconds, long ones after 25', async () => {
+  const slow = ms => ({ 'flash-a': { status: 503, takes: ms }, 'flash-b': { status: 503, takes: ms }, 'gemma-c': { status: 503, takes: ms } });
+  for (const feature of ['assistant', 'tutor', 'interview', 'recoReason', 'cvAbout']) { gemini = slow(4000); assert.deepEqual(await ask(feature, feature), [502, 'flash-a flash-b', 'gemini 503'], feature); }
+  for (const feature of ['copilot', 'abroadLetter', 'jobLetter', 'interviewReview', 'recoLetter']) {
+    gemini = slow(4000); assert.deepEqual(await ask(feature, feature), [502, 'flash-a flash-b gemma-c', 'gemini 503'], feature);
+    gemini = slow(13000); assert.deepEqual(await ask(feature, feature), [502, 'flash-a flash-b', 'gemini 503'], feature);
+  }
+});
+check('the app waits longer than the relay for the same features', async () => {
+  const relaySrc = fs.readFileSync(new URL('../worker/src/index.js', import.meta.url), 'utf8'), appSrc = fs.readFileSync(new URL('../js/ai.js', import.meta.url), 'utf8');
+  const list = src => src.match(/(?:LONG_FEATURES|AI_LONG) = new Set\(\[([^\]]+)\]/)[1];
+  assert.equal(list(appSrc), list(relaySrc));
+  assert.ok(Number(appSrc.match(/RELAY_WAIT_LONG = (\d+)/)[1]) > Number(relaySrc.match(/LONG = \{ total: (\d+)/)[1]));
+  assert.ok(Number(appSrc.match(/RELAY_WAIT = (\d+)/)[1]) > Number(relaySrc.match(/QUICK = \{ total: (\d+)/)[1]));
+});
+check('thinking is off or at its minimum, and only where the model takes the setting', async () => {
+  env.GEMINI_MODELS = 'gemini-3.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemma-4-31b-it,gemini-flash-latest';
+  try {
+    gemini = Object.fromEntries(env.GEMINI_MODELS.split(',').map(m => [m, 503])); sent = [];
+    await ask();
+    assert.deepEqual(sent.map(x => x.model), env.GEMINI_MODELS.split(','));
+    const base = { maxOutputTokens: 2048, temperature: 0.6 };
+    assert.deepEqual(sent.map(x => x.config), [{ ...base, thinkingConfig: { thinkingLevel: 'minimal' } }, { ...base, thinkingConfig: { thinkingBudget: 0 } }, base, base, base]);
+  } finally { env.GEMINI_MODELS = 'flash-a, flash-b,gemma-c'; }
+});
+check('every model attempt logs one line: model, status, milliseconds and cache', async () => {
+  gemini = { 'flash-a': 503 }; await ask('ერთი');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^ai feature=tutor model=flash-a status=503 ms=\d+ cache=miss$/); assert.match(lines[1], /^ai feature=tutor model=flash-b status=200 ms=\d+ cache=miss$/);
+  await ask('ერთი');
+  assert.equal(lines.length, 1); assert.match(lines[0], /^ai feature=tutor model=flash-b status=200 ms=\d+ cache=hit$/);
+  gemini = { 'flash-a': DAILY, 'flash-b': 'empty' }; await ask('ორი');
+  assert.match(lines[0], /^ai feature=tutor model=flash-a status=429 ms=\d+ cache=miss mark=quota$/); assert.match(lines[1], /^ai feature=tutor model=flash-b status=empty ms=\d+ cache=miss$/);
+  assert.match(lines[2], /^ai feature=tutor model=gemma-c status=200 /);
+  state.clear(); state.set('models', '[]'); gemini = { 'flash-a': MINUTE }; await ask('სამი'); assert.match(lines[0], /status=429 .* mark=busy$/);
 });
 check('Gemma takes the system prompt at the start of the user text, Gemini takes it as a system instruction', async () => {
   gemini = { 'flash-a': 503, 'flash-b': 503 };
@@ -283,7 +333,7 @@ check('recommendation AI features have their own fixed system prompts', async ()
 
 let failed = 0;
 for (const [name, fn] of checks) {
-  state.clear(); state.set('models', '[]'); stateWrites.length = 0; gemini = {}; text = ''; tried = []; listCalls = 0;
+  state.clear(); state.set('models', '[]'); stateWrites.length = 0; gemini = {}; text = ''; tried = []; sent = []; lines.length = 0; clock = 0; listCalls = 0;
   try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, '\n     ', e.message); }
 }
 console.log(failed ? `${failed} failed` : `all ${checks.length} passed`);

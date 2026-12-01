@@ -256,7 +256,7 @@ label.check{display:flex;align-items:flex-start;gap:var(--s3);color:var(--ink);f
 .steps small{display:block;font-weight:400;color:var(--ink-3)}
 .steps li.done{color:var(--ink)}.steps li.done::before{background:var(--ok);box-shadow:none}
 .steps li.fail{color:var(--alert);font-weight:600}.steps li.fail::before{background:var(--alert);box-shadow:0 0 0 4px var(--alert-soft)}
-.steps li.now{color:var(--ink);font-weight:600}.steps li.now::before{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.steps li.now{color:var(--ink);font-weight:600}.steps li.now::before{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);animation:pulse 1.2s ease-in-out infinite}
 .bar{height:6px;border-radius:3px;background:var(--fill);overflow:hidden}.bar>i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .bar.ok>i{background:var(--ok)}.bar.warn>i{background:var(--warn)}.bar.alert>i{background:var(--alert)}
 .rank{display:flex;flex-direction:column;gap:10px}
