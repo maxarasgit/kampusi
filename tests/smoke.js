@@ -1,6 +1,9 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
-const html = fs.readFileSync(process.argv[2], 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
+const path = require('path');
+/* the app's own scripts in js/ run inline, each as its own script and in page order; vendor libraries are left out */
+const page = process.argv[2];
+const html = fs.readFileSync(page, 'utf8').replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => src.startsWith('js/') ? `<script>${fs.readFileSync(path.join(path.dirname(page), src), 'utf8')}</script>` : '');
 const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/#today', pretendToBeVisual: true });
 const { window } = dom; const doc = window.document;
 const errors = [];

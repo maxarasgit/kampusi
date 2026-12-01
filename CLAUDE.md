@@ -20,8 +20,10 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
 - White, premium, calm UI in Google Sans. Reuse the existing CSS variables and components. Never invent a new style for something that already exists.
 - Production quality: no dead code, no duplicate logic, no unused files, consistent naming. Escape every dynamic value with `esc()`.
 
-## Architecture (index.html)
+## Architecture (index.html, css/app.css, js/)
 
+- `index.html` is the page shell. Its styles are in `css/app.css` and its code is in ordered classic scripts in `js/`: `core.js` first, then `data.js`, then one file per area, then `boot.js` last. All files share one global scope, so a name must be unique across `js/`.
+- A feature file may only use other files' code at load time if those files load before it. It registers its screens, actions and forms at its end with `Object.assign(SUB, …)`, `Object.assign(A, …)` and `Object.assign(F, …)`. A new file needs its `<script>` tag in `index.html` before `boot.js`.
 - Views are functions that return HTML strings. `render()` redraws the app.
 - Clicks are delegated: `data-a="name"` calls `A.name(el)`, and `data-f="name"` forms call `F.name(form)`.
 - `S` is persisted state in localStorage, merged with the seed by `hydrate()`. `ui` holds transient state.
@@ -69,8 +71,35 @@ Do one step at a time. When it is finished, say in plain words what was built an
   - a Cloudflare Worker that forwards prompts to Gemini Flash on the free tier;
   - the key is stored with `wrangler secret put GEMINI_KEY`;
   - only requests from `https://maxarasgit.github.io` are allowed, with a per-IP rate limit, a capped prompt size and a fixed system prompt per feature;
-  - `js/ai.js` exposes `ai(feature, input, fallback)` with streaming, the timeout and the simulated fallback.
+  - `js/ai.js` exposes `ai(feature, input, fallback)` with streaming, the timeout and the simulated fallback;
+  - the same Worker also signs certificates, student ID tokens and attendance codes;
+  - generate new ECDSA P-256 key pairs, store the private keys only as Worker secrets, and keep only the public keys in the site;
+  - the app and `lecturer.html` fetch pre-signed batches for the next 10 minutes, so the QR codes keep working offline;
+  - certificates are signed on issue;
+  - remove the old private keys from `js/core.js` and `lecturer.html`.
 
   Lanes A, B and the AI assistant call `ai()`, so build Lane F early and let them use the fallback until it is live.
+
+- **Lane G, recommendation letters** (`js/reco.js`, `teacher.html`):
+  - **Student side:**
+    - pick a lecturer from their own courses;
+    - choose a purpose (Erasmus, master's, job, scholarship, internship), the recipient organisation and a deadline;
+    - write the reason, with an AI "help me write" button;
+    - the profile, grades in that lecturer's course and the CV are attached automatically;
+    - track the status: sent, seen, accepted or declined, letter ready.
+  - **Teacher screen (`teacher.html`):**
+    - incoming requests with the student's grades and the reason;
+    - accept or decline with a short note;
+    - the AI drafts the letter from the student's real data, and the teacher edits it and signs.
+  - **Result:** a signed PDF letter with a QR to a public check page (`letter.html`), signed through the Lane F Worker.
+  - **Transport:** requests travel through the Supabase project from Lane D. Until it exists, use a local simulated teacher that replies after a delay, behind the same interface.
+- **Lane H, entrance scanner** (`gate.html`):
+  - a security or turnstile screen for a phone, tablet or laptop with a camera;
+  - it continuously scans the student ID QR from the app (the same signed token `id.html` checks);
+  - it verifies the signature, the photo hash and that the code is under 60 seconds old, and refuses a token already used at this gate;
+  - it shows a full-screen result: green with the photo and name, or red with the reason (fake, expired, already used). Add a short sound and a vibration, then reset for the next person;
+  - it keeps a live entry log and a count for today, plus a choice of gate name (main entrance, library, dormitory).
+  - Once Lane D's Supabase exists, entries sync and the student's app shows "შესვლა დაფიქსირდა" with the time.
+  - Share the token verification code with `id.html`; do not duplicate it.
 
 Merge one lane at a time into `main` and run smoke after each merge.
