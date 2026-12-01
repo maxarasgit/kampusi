@@ -1,6 +1,6 @@
 /* ---------- Public student ID: a link signed by the relay that changes every 30 seconds ---------- */
 const ID_SHARE = [['photo', 'ფოტო'], ['id', 'სტუდენტის ID'], ['program', 'პროგრამა'], ['year', 'კურსი'], ['gpa', 'GPA'], ['email', 'ელფოსტა']];
-let idTok = { win: -1, url: '', busy: false }, thumbCache = { src: '', bytes: null };
+let idTok = { win: -1, url: '', busy: false, fail: false }, thumbCache = { src: '', bytes: null };
 /* The ID photo travels inside the QR. A 56px grayscale JPEG is encoded here with fixed tables,
    so only the compressed scan (about 250 bytes) is sent; id.html adds the same fixed header back. */
 const FACE = 56, FACE_HEAD = '_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX_wAALCAA4ADgBAREA_8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL_8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4-Tl5ufo6erx8vP09fb3-Pn6_9oACAEBAAA_AA';
@@ -80,25 +80,37 @@ async function idToken() {
     const tok = S.idBatch?.key === key && S.idBatch.tokens[win];
     if (tok) url = `${PUBLIC_BASE}id.html#${tok}${extra ? `.${extra}` : ''}`;
   } catch { /* photo or digest failed: no code this window */ }
-  idTok = { win, url, busy: false };
+  idTok = { win, url, busy: false, fail: !url };
   return url;
 }
-const idQr = () => idTok.url ? qrSvg(idTok.url, 'L') : '<div class="qr-wait"></div>';
+/* a code, a loading state, or a short message with a retry: never an empty white box. `zoom` makes the code open the big sheet. */
+function idQr(zoom) {
+  if (idTok.url) { const svg = qrSvg(idTok.url, 'L'); return zoom ? `<button class="qr-btn" data-a="idBig" aria-label="QR-კოდის გადიდება">${svg}</button>` : svg; }
+  if (idTok.fail) return '<div class="qr-fail" role="alert"><b>კოდი ვერ ჩაიტვირთა</b><small>შეამოწმე ინტერნეტი და სცადე თავიდან.</small><button class="btn sm" data-a="idRetry">თავიდან ცდა</button></div>';
+  return '<div class="qr-wait" role="status" aria-label="კოდი იტვირთება"><small>კოდი იტვირთება</small></div>';
+}
 /* before the first attempt the code is on its way; after it, no code means no signed batch yet */
-const rotNote = () => idTok.url || idTok.win < 0 ? `კოდი განახლდება ${leftIn(ID_STEP)} წმ-ში` : 'კოდს ინტერნეტი სჭირდება';
+const rotNote = () => idTok.fail ? 'კოდს ინტერნეტი სჭირდება' : `კოდი განახლდება ${leftIn(ID_STEP)} წმ-ში`;
+function paintId() {
+  document.querySelectorAll('[data-idqr]').forEach(q => { q.innerHTML = idQr(!!q.dataset.zoom); });
+  document.querySelectorAll('[data-rot] > small').forEach(t => { t.textContent = rotNote(); });
+  document.querySelectorAll('[data-idlink]').forEach(a => { a.href = idTok.url || '#'; });
+}
 function tickRot() {
   const els = document.querySelectorAll('[data-rot]'); if (!els.length) return;
   const win = Math.floor(Date.now() / ID_STEP);
-  if (idTok.win !== win) idToken().then(() => {
-    document.querySelectorAll('[data-rot] .qr').forEach(q => { q.innerHTML = idQr(); });
-    document.querySelectorAll('[data-idlink]').forEach(a => { a.href = idTok.url || '#'; });
-  });
+  if (idTok.win !== win) idToken().then(paintId);
   els.forEach(el => {
-    const t = el.querySelector('small'); if (t) t.textContent = rotNote();
+    const t = el.querySelector(':scope > small'); if (t) t.textContent = rotNote();
     const b = el.querySelector('.rot-bar i'); if (b) b.style.width = `${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%`;
   });
 }
-const rotBox = () => `<div class="rot" data-rot="id"><button class="qr qr-btn" data-a="idBig" aria-label="QR-კოდის გადიდება">${idQr()}</button><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>${rotNote()}</small></div>`;
+/* forget the current window and fetch again, showing the loading state meanwhile */
+function idReload() {
+  idTok = { win: -1, url: '', busy: false, fail: false }; paintId();
+  return idToken().then(paintId);
+}
+const rotBox = () => `<div class="rot" data-rot="id"><div class="qr" data-idqr data-zoom="1">${idQr(true)}</div><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>${rotNote()}</small></div>`;
 
 /* ---------- Student ID pass for Apple Wallet and Google Wallet ---------- */
 const WALLETS = { apple: 'Apple Wallet', google: 'Google Wallet' };
@@ -107,7 +119,7 @@ const passIn = () => Object.keys(WALLETS).filter(k => S.passes[k]);
 const passCard = () => `<div class="pass"><div class="pass-top"><span class="pass-mk" aria-hidden="true">${esc(CONFIG.uniShort)}</span><span class="grow"><b>${esc(CONFIG.uni)}</b><small>სტუდენტის ბარათი</small></span><span class="pass-term"><small>ვადა</small><b>09.2027</b></span></div>
   <div class="pass-mid"><span class="grow"><small>სტუდენტი</small><b class="pass-name">${esc(ME.name)}</b></span><span class="avatar">${esc(initials(ME.name))}</span></div>
   <div class="pass-fields"><span><small>ფაკულტეტი</small><b>${esc(CONFIG.faculty)}</b></span><span><small>კურსი</small><b>${esc(ME.year)}</b></span></div>
-  <div class="pass-qr"><div class="qr">${idQr()}</div><small>${esc(ME.id)}</small></div></div>`;
+  <div class="pass-qr"><div class="qr" data-idqr>${idQr()}</div><small>${esc(ME.id)}</small></div></div>`;
 function walletRow() {
   const inn = passIn(), first = myWallet(), order = [first, ...Object.keys(WALLETS).filter(k => k !== first)];
   if (inn.length) return `<button class="item wallet-on" data-a="passView" data-v="${inn[0]}"><span class="ok-ic">${IC.check}</span><span class="grow"><span class="t">დამატებულია ${inn.map(k => WALLETS[k]).join('-ში და ')}-ში</span><small>ბარათი ჩანს ჩაკეტილ ეკრანზე, ინტერნეტის გარეშეც</small></span><span class="chev" aria-hidden="true">›</span></button>`;
@@ -136,6 +148,7 @@ Object.assign(A, {
     <div class="stack">${other ? `<button class="btn line block" data-a="passAdd" data-v="${other}">${WALLETS[other]}-შიც დამატება</button>` : ''}<button class="btn line block danger" data-a="passRemove" data-v="${k}">${WALLETS[k]}-იდან წაშლა</button></div>`);
   },
   passRemove: el => { delete S.passes[el.dataset.v]; save(); closeSheet(); render(); toast('ბარათი წაიშალა Wallet-იდან'); },
-  idShare: el => { S.idShare[el.dataset.v] = !S.idShare[el.dataset.v]; idTok.win = -1; save(); idToken().then(render); },
-  idBig: () => openSheet(`<h3>სტუდენტის ბარათი</h3><p class="muted">აჩვენე სკანერს ან ნებისმიერ ტელეფონს. კამერა გახსნის ბარათის შემოწმების გვერდს.</p><div class="rot big-rot" data-rot="id"><div class="qr">${idQr()}</div><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>კოდი განახლდება <span class="rot-left">${leftIn(ID_STEP)} წმ</span>-ში</small></div><button class="btn block" data-a="closeSheet">დახურვა</button>`),
+  idShare: el => { S.idShare[el.dataset.v] = !S.idShare[el.dataset.v]; save(); idReload().then(render); },
+  idRetry: () => { idReload(); },
+  idBig: () => openSheet(`<h3>სტუდენტის ბარათი</h3><p class="muted">აჩვენე სკანერს ან ნებისმიერ ტელეფონს. კამერა გახსნის ბარათის შემოწმების გვერდს.</p><div class="rot big-rot" data-rot="id"><div class="qr" data-idqr>${idQr()}</div><div class="rot-bar"><i style="width:${leftIn(ID_STEP) / (ID_STEP / 1000) * 100}%"></i></div><small>კოდი განახლდება <span class="rot-left">${leftIn(ID_STEP)} წმ</span>-ში</small></div><button class="btn block" data-a="closeSheet">დახურვა</button>`),
 });
