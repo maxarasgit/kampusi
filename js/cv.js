@@ -74,123 +74,135 @@ function cvRoundPhoto(src) {
   });
 }
 async function cvPdf() {
-  if (ui.busy.cvPdf) return;
-  ui.busy.cvPdf = true; render();
+  await exportPdf('cvPdf', `CV-${ME.name.replace(/\s+/g, '-')}.pdf`, async () => cvPdfDoc(S.cv.photo ? await cvRoundPhoto(S.cv.photo) : null));
+}
+/* builds a PDF with the bundled libraries and hands it to the student, one export at a time per document */
+async function exportPdf(busyKey, filename, build) {
+  if (ui.busy[busyKey]) return;
+  ui.busy[busyKey] = true; render();
   try {
     await Promise.all([loadLib('vendor/jspdf.umd.min.js'), loadLib('vendor/pdf-fonts.js')]);
-    const photo = S.cv.photo ? await cvRoundPhoto(S.cv.photo) : null;
-    await saveFile(`CV-${ME.name.replace(/\s+/g, '-')}.pdf`, cvPdfDoc(photo).output('blob'));
+    await saveFile(filename, (await build()).output('blob'));
   } catch { toast('PDF ვერ შეიქმნა. სცადე თავიდან.'); }
-  ui.busy.cvPdf = false; render();
+  ui.busy[busyKey] = false; render();
 }
-function cvPdfDoc(photo) {
-  const c = cvData(), sk = skills(), exp = cvExperience(), clubs = S.clubs.filter(x => x.joined), recs = S.recs.filter(r => r.status === 'approved');
+/* the page writer behind every PDF the app makes: Google Sans, a cursor that breaks pages, headings, paragraphs and the footer */
+function pdfFlow(title) {
   const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
   pdf.addFileToVFS('GoogleSans-400.ttf', window.PDF_FONTS.regular); pdf.addFont('GoogleSans-400.ttf', 'GoogleSans', 'normal');
   pdf.addFileToVFS('GoogleSans-600.ttf', window.PDF_FONTS.semibold); pdf.addFont('GoogleSans-600.ttf', 'GoogleSans', 'bold');
-  pdf.setProperties({ title: `${ME.name}, CV`, author: ME.name, creator: CONFIG.app }); pdf.setLanguage('ka');
+  pdf.setProperties({ title, author: ME.name, creator: CONFIG.app }); pdf.setLanguage('ka');
   const W = 595.28, H = 841.89, M = 50, R = W - M, TOP = 56, BOTTOM = H - 64;
-  let y = M;
-  const font = (size, weight = 'normal', color = PDF_C.ink) => { pdf.setFont('GoogleSans', weight); pdf.setFontSize(size); pdf.setTextColor(color); };
-  const need = h => { if (y + h > BOTTOM) { pdf.addPage(); y = TOP; } };
-  /* a wrapped paragraph that starts at y and moves it down, breaking pages as needed */
-  const para = (text, x, width, lh) => { pdf.splitTextToSize(text, width).forEach(l => { need(lh); pdf.text(l, x, y, { baseline: 'top' }); y += lh; }); };
+  const f = { pdf, M, R, y: M };
+  f.font = (size, weight = 'normal', color = PDF_C.ink) => { pdf.setFont('GoogleSans', weight); pdf.setFontSize(size); pdf.setTextColor(color); };
+  f.need = h => { if (f.y + h > BOTTOM) { pdf.addPage(); f.y = TOP; } };
+  /* a wrapped paragraph that starts at the cursor and moves it down, breaking pages as needed */
+  f.para = (text, x, width, lh) => { pdf.splitTextToSize(text, width).forEach(l => { f.need(lh); pdf.text(l, x, f.y, { baseline: 'top' }); f.y += lh; }); };
   /* the university's mark: a filled accent circle with a drawn tick */
-  const badge = (x, cy, r = 4.5) => {
+  f.badge = (x, cy, r = 4.5) => {
     pdf.setFillColor(PDF_C.accent); pdf.circle(x + r, cy, r, 'F');
     pdf.setDrawColor('#ffffff'); pdf.setLineWidth(1.1); pdf.setLineCap('round'); pdf.setLineJoin('round');
     pdf.lines([[r * .38, r * .38], [r * .72, -r * .8]], x + r * .55, cy + r * .02);
     return x + r * 2;
   };
-  const heading = title => { need(46); y += 18; font(10.5, 'bold', PDF_C.accent); pdf.text(title, M, y, { baseline: 'top' }); y += 17; pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, y, R, y); y += 10; };
+  f.heading = text => { f.need(46); f.y += 18; f.font(10.5, 'bold', PDF_C.accent); pdf.text(text, M, f.y, { baseline: 'top' }); f.y += 17; pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, f.y, R, f.y); f.y += 10; };
+  /* footer on every page */
+  f.footer = () => {
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      pdf.setPage(i); pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, H - 44, R, H - 44);
+      const bx = f.badge(M, H - 31, 3.5); f.font(8, 'normal', PDF_C.ink3);
+      pdf.text(`ამ ნიშნით მონიშნულს ადასტურებს ${CONFIG.uni}. შექმნილია აპლიკაციაში „${CONFIG.app}“.`, bx + 6, H - 31, { baseline: 'middle' });
+      if (n > 1) pdf.text(`${i} / ${n}`, R, H - 31, { align: 'right', baseline: 'middle' });
+    }
+  };
+  return f;
+}
+function cvPdfDoc(photo) {
+  const c = cvData(), sk = skills(), exp = cvExperience(), clubs = S.clubs.filter(x => x.joined), recs = S.recs.filter(r => r.status === 'approved');
+  const f = pdfFlow(`${ME.name}, CV`), { pdf, M, R, font, need, para, badge, heading } = f;
   /* chips wrap across rows like the app's cv-chips */
   const chips = (items, bg) => {
     const h = 19, gap = 6; let x = M; need(h + gap);
     for (const { text, tail } of items) {
       font(9.5); const tw = pdf.getTextWidth(text); font(9.5, 'bold'); const lw = tail ? pdf.getTextWidth(tail) + 5 : 0; const w = tw + lw + 18;
-      if (x + w > R) { x = M; y += h + gap; need(h + gap); }
-      pdf.setFillColor(bg); pdf.roundedRect(x, y, w, h, h / 2, h / 2, 'F');
-      font(9.5); pdf.text(text, x + 9, y + h / 2, { baseline: 'middle' });
-      if (tail) { font(9.5, 'bold', PDF_C.accent); pdf.text(tail, x + 9 + tw + 5, y + h / 2, { baseline: 'middle' }); }
+      if (x + w > R) { x = M; f.y += h + gap; need(h + gap); }
+      pdf.setFillColor(bg); pdf.roundedRect(x, f.y, w, h, h / 2, h / 2, 'F');
+      font(9.5); pdf.text(text, x + 9, f.y + h / 2, { baseline: 'middle' });
+      if (tail) { font(9.5, 'bold', PDF_C.accent); pdf.text(tail, x + 9 + tw + 5, f.y + h / 2, { baseline: 'middle' }); }
       x += w + gap;
     }
-    y += h + gap;
+    f.y += h + gap;
   };
 
   /* header: photo, name, headline, contacts */
   const P = 78, tx = M + P + 20;
-  if (photo) pdf.addImage(photo, 'JPEG', M, y, P, P);
-  else { pdf.setFillColor(PDF_C.accentSoft); pdf.circle(M + P / 2, y + P / 2, P / 2, 'F'); font(26, 'bold', PDF_C.accent); pdf.text(initials(ME.name), M + P / 2, y + P / 2, { align: 'center', baseline: 'middle' }); }
-  font(24, 'bold'); pdf.text(ME.name, tx, y + 4, { baseline: 'top' });
-  let hy = y + 36;
+  if (photo) pdf.addImage(photo, 'JPEG', M, f.y, P, P);
+  else { pdf.setFillColor(PDF_C.accentSoft); pdf.circle(M + P / 2, f.y + P / 2, P / 2, 'F'); font(26, 'bold', PDF_C.accent); pdf.text(initials(ME.name), M + P / 2, f.y + P / 2, { align: 'center', baseline: 'middle' }); }
+  font(24, 'bold'); pdf.text(ME.name, tx, f.y + 4, { baseline: 'top' });
+  let hy = f.y + 36;
   if (c.headline) { font(12, 'normal', PDF_C.ink2); pdf.text(c.headline, tx, hy, { baseline: 'top' }); hy += 19; }
   font(9.5, 'normal', PDF_C.ink3);
   const contacts = [ME.email, ME.phone, ...Object.values(c.links).filter(Boolean)];
   let cx = tx;
   for (const t of contacts) { const w = pdf.getTextWidth(t); if (cx > tx && cx + w > R) { cx = tx; hy += 14; } pdf.text(t, cx, hy, { baseline: 'top' }); cx += w + 16; }
-  y = Math.max(y + P, hy + 14) + 18;
+  f.y = Math.max(f.y + P, hy + 14) + 18;
 
   /* key facts strip */
   const facts = [[gpa().toFixed(2), 'GPA'], [String(credits()), 'ECTS კრედიტი'], [String(sk.length), 'დადასტურებული უნარი'], [`${S.vol}`, 'მოხალისეობის საათი']];
   const fw = (R - M) / facts.length;
-  pdf.setFillColor(PDF_C.accentSoft); pdf.roundedRect(M, y, R - M, 54, 10, 10, 'F');
-  facts.forEach(([v, l], i) => { const fx = M + 16 + i * fw; font(17, 'bold'); pdf.text(v, fx, y + 11, { baseline: 'top' }); font(8.5, 'normal', PDF_C.ink2); pdf.text(l, fx, y + 34, { baseline: 'top' }); });
-  y += 54;
+  pdf.setFillColor(PDF_C.accentSoft); pdf.roundedRect(M, f.y, R - M, 54, 10, 10, 'F');
+  facts.forEach(([v, l], i) => { const fx = M + 16 + i * fw; font(17, 'bold'); pdf.text(v, fx, f.y + 11, { baseline: 'top' }); font(8.5, 'normal', PDF_C.ink2); pdf.text(l, fx, f.y + 34, { baseline: 'top' }); });
+  f.y += 54;
 
   if (c.about) { heading('ჩემ შესახებ'); font(10.5, 'normal', PDF_C.ink); para(c.about, M, R - M, 15.5); }
 
   heading('განათლება');
-  need(34); font(11, 'bold'); pdf.text(ME.program, M, y, { baseline: 'top' }); font(9.5, 'normal', PDF_C.ink3); pdf.text(ME.year, R, y + 1, { align: 'right', baseline: 'top' }); y += 16;
-  font(10, 'normal', PDF_C.ink2); pdf.text(`${CONFIG.uni}, ${CONFIG.faculty}`, M, y, { baseline: 'top' }); y += 15;
+  need(34); font(11, 'bold'); pdf.text(ME.program, M, f.y, { baseline: 'top' }); font(9.5, 'normal', PDF_C.ink3); pdf.text(ME.year, R, f.y + 1, { align: 'right', baseline: 'top' }); f.y += 16;
+  font(10, 'normal', PDF_C.ink2); pdf.text(`${CONFIG.uni}, ${CONFIG.faculty}`, M, f.y, { baseline: 'top' }); f.y += 15;
 
   heading('უნარები');
   if (sk.length) {
-    need(40); const bx = badge(M, y + 6); font(9, 'normal', PDF_C.ink2); pdf.text('დადასტურებული უნივერსიტეტის მიერ, ნიშნით', bx + 6, y + 6, { baseline: 'middle' }); y += 17;
+    need(40); const bx = badge(M, f.y + 6); font(9, 'normal', PDF_C.ink2); pdf.text('დადასტურებული უნივერსიტეტის მიერ, ნიშნით', bx + 6, f.y + 6, { baseline: 'middle' }); f.y += 17;
     chips(sk.map(s => ({ text: s.name, tail: s.grade })), PDF_C.accentSoft);
   }
-  if (c.skills.length) { need(40); y += 2; font(9, 'normal', PDF_C.ink2); pdf.text('საკუთარი უნარები', M, y + 6, { baseline: 'middle' }); y += 17; chips(c.skills.map(text => ({ text })), PDF_C.fill); }
+  if (c.skills.length) { need(40); f.y += 2; font(9, 'normal', PDF_C.ink2); pdf.text('საკუთარი უნარები', M, f.y + 6, { baseline: 'middle' }); f.y += 17; chips(c.skills.map(text => ({ text })), PDF_C.fill); }
 
   if (c.langs.length) {
     heading('ენები');
     const half = (R - M) / 2;
-    c.langs.forEach((l, i) => { const x = M + (i % 2) * half; if (i % 2 === 0) need(18); font(10.5); pdf.text(l.n, x, y, { baseline: 'top' }); font(10, 'normal', PDF_C.ink3); pdf.text(l.lvl, i % 2 ? R : x + half - 24, y, { align: 'right', baseline: 'top' }); if (i % 2 || i === c.langs.length - 1) y += 18; });
+    c.langs.forEach((l, i) => { const x = M + (i % 2) * half; if (i % 2 === 0) need(18); font(10.5); pdf.text(l.n, x, f.y, { baseline: 'top' }); font(10, 'normal', PDF_C.ink3); pdf.text(l.lvl, i % 2 ? R : x + half - 24, f.y, { align: 'right', baseline: 'top' }); if (i % 2 || i === c.langs.length - 1) f.y += 18; });
   }
 
   if (exp.length) {
     heading('გამოცდილება');
     exp.forEach((e, i) => {
-      need(36); if (i) y += 8;
-      font(11, 'bold'); pdf.text(e.role, M, y, { baseline: 'top' });
-      if (e.verified) badge(M + pdf.getTextWidth(e.role) + 6, y + 7);
-      font(9.5, 'normal', PDF_C.ink3); pdf.text(e.when, R, y + 1, { align: 'right', baseline: 'top' }); y += 16;
+      need(36); if (i) f.y += 8;
+      font(11, 'bold'); pdf.text(e.role, M, f.y, { baseline: 'top' });
+      if (e.verified) badge(M + pdf.getTextWidth(e.role) + 6, f.y + 7);
+      font(9.5, 'normal', PDF_C.ink3); pdf.text(e.when, R, f.y + 1, { align: 'right', baseline: 'top' }); f.y += 16;
       font(10, 'normal', PDF_C.ink2); para(e.org, M, R - M - 90, 14);
-      if (e.text) { font(10, 'normal', PDF_C.ink); y += 2; para(e.text, M, R - M, 14.5); }
+      if (e.text) { font(10, 'normal', PDF_C.ink); f.y += 2; para(e.text, M, R - M, 14.5); }
     });
   }
 
   heading('აქტივობები');
   [...clubs.map(x => [x.name, 'კლუბის წევრი']), ['მოხალისეობა', `${S.vol} საათი`]].forEach(([t, sub]) => {
-    need(18); font(10.5); pdf.text(t, M, y, { baseline: 'top' }); badge(M + pdf.getTextWidth(t) + 6, y + 7);
-    font(9.5, 'normal', PDF_C.ink3); pdf.text(sub, R, y + 1, { align: 'right', baseline: 'top' }); y += 18;
+    need(18); font(10.5); pdf.text(t, M, f.y, { baseline: 'top' }); badge(M + pdf.getTextWidth(t) + 6, f.y + 7);
+    font(9.5, 'normal', PDF_C.ink3); pdf.text(sub, R, f.y + 1, { align: 'right', baseline: 'top' }); f.y += 18;
   });
 
   recs.forEach(r => {
     const L = LECTURERS[r.lect];
     heading(`რეკომენდაცია: ${L.name}`);
-    font(9.5, 'normal', PDF_C.ink3); need(16); pdf.text(L.title, M, y, { baseline: 'top' }); y += 17;
+    font(9.5, 'normal', PDF_C.ink3); need(16); pdf.text(L.title, M, f.y, { baseline: 'top' }); f.y += 17;
     font(10, 'normal', PDF_C.ink2); para(r.text, M, R - M, 14.5);
   });
 
-  /* footer on every page */
-  const n = pdf.getNumberOfPages();
-  for (let i = 1; i <= n; i++) {
-    pdf.setPage(i); pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, H - 44, R, H - 44);
-    const bx = badge(M, H - 31, 3.5); font(8, 'normal', PDF_C.ink3);
-    pdf.text(`ამ ნიშნით მონიშნულს ადასტურებს ${CONFIG.uni}. შექმნილია აპლიკაციაში „${CONFIG.app}“.`, bx + 6, H - 31, { baseline: 'middle' });
-    if (n > 1) pdf.text(`${i} / ${n}`, R, H - 31, { align: 'right', baseline: 'middle' });
-  }
+  f.footer();
   return pdf;
 }
+
 
 Object.assign(SUB, { cv: vCV });
 Object.assign(A, {
