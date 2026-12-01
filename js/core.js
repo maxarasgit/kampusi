@@ -112,10 +112,15 @@ async function ask(input, fallback, opts = {}) {
   catch (e) { return { text: fallback(), ai: false, err: e && e.code }; }
 }
 const parseJSON = t => { try { const m = String(t).match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; } catch { return null; } };
+/* outside the Claude runtime, a plain browser download */
+function downloadBlob(filename, data) {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 async function saveFile(filename, data) {
   const dl = await getDownloads();
-  if (!dl) { toast('ფაილის შენახვა ამ ხედში მიუწვდომელია'); return false; }
-  try { await dl.save({ filename, data }); toast('ფაილი შენახულია'); return true; }
+  try { if (dl) await dl.save({ filename, data }); else downloadBlob(filename, data); toast('ფაილი შენახულია'); return true; }
   catch (e) { toast(e && e.code === 'declined' ? 'შენახვა გაუქმდა' : 'ფაილი ვერ შეინახა'); return false; }
 }
 

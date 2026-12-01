@@ -29,7 +29,7 @@ function vCV() {
   <section class="cv-sec"><h3>აქტივობები</h3><div class="list flat">${clubs.map(x => `<div class="item"><span class="grow"><span class="t">${esc(x.name)}</span><small>კლუბის წევრი</small></span><span class="verified">${check()}</span></div>`).join('')}<div class="item"><span class="grow"><span class="t">მოხალისეობა</span><small>${S.vol} საათი</small></span><span class="verified">${check()}</span></div>${recs.map(r => `<div class="item"><span class="grow"><span class="t">რეკომენდაცია: ${esc(LECTURERS[r.lect].name)}</span><small>${esc(LECTURERS[r.lect].title)}</small></span><span class="verified">${check()}</span></div>`).join('')}</div></section>
   ${cvSection('ბმულები', 'links', links.length ? `<div class="list flat">${links.map(([k, l]) => `<div class="item"><span class="grow"><span class="t">${l}</span><small class="clamp">${esc(c.links[k])}</small></span></div>`).join('')}</div>` : '', 'LinkedIn, GitHub, პორტფოლიო')}
   <p class="note">${check()} ნიშნით მონიშნულს უნივერსიტეტი ადასტურებს. დანარჩენს შენ ამატებ.</p>
-  <div class="grid2"><button class="btn" data-a="cvSave">ჩამოტვირთვა</button><button class="btn ghost" data-a="shareSheet" data-k="cv">${IC.share}გაზიარება</button></div>`;
+  <div class="grid2"><button class="btn" data-a="cvPdf" ${ui.busy.cvPdf ? 'disabled' : ''}>${ui.busy.cvPdf ? 'მზადდება' : 'ჩამოტვირთვა'}</button><button class="btn ghost" data-a="shareSheet" data-k="cv">${IC.share}გაზიარება</button></div>`;
 }
 function cvEditSheet(key) {
   const c = cvData();
@@ -58,23 +58,143 @@ function cvPhotoPick(file) {
   img.onerror = () => { URL.revokeObjectURL(url); toast('ფოტო ვერ ჩაიტვირთა'); };
   img.src = url;
 }
-async function cvSave() {
-  const c = cvData(), sk = skills(), exp = cvExperience();
-  const html = `<!DOCTYPE html><html lang="ka"><head><meta charset="utf-8"><title>${esc(ME.name)}, CV</title><style>body{font:15px/1.55 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 24px;color:#15171b}header{display:flex;gap:20px;align-items:center}img{width:96px;height:96px;border-radius:50%;object-fit:cover}h1{margin:0}h2{font-size:16px;margin:28px 0 8px;border-bottom:1px solid #e5e6e9;padding-bottom:6px}small{color:#5c616a}ul{padding-left:18px}li{margin:4px 0}.v{color:#2348d8;font-weight:600}.chips span{display:inline-block;margin:0 6px 6px 0;padding:3px 10px;border-radius:99px;background:#eef1fe}</style></head><body>
-<header>${c.photo ? `<img src="${c.photo}" alt="">` : ''}<div><h1>${esc(ME.name)}</h1>${c.headline ? `<div>${esc(c.headline)}</div>` : ''}<small>${esc(ME.program)}, ${esc(CONFIG.uni)}, ${esc(ME.year)}, GPA ${gpa().toFixed(2)}<br>${esc(ME.email)}${Object.values(c.links).filter(Boolean).map(l => `<br>${esc(l)}`).join('')}</small></div></header>
-${c.about ? `<h2>ჩემ შესახებ</h2><p>${esc(c.about)}</p>` : ''}
-<h2>უნარები</h2><div class="chips">${sk.map(s => `<span>${esc(s.name)} <span class="v">(დადასტურებული, ${s.grade})</span></span>`).join('')}${c.skills.map(s => `<span>${esc(s)}</span>`).join('')}</div>
-${c.langs.length ? `<h2>ენები</h2><ul>${c.langs.map(l => `<li>${esc(l.n)}: ${esc(l.lvl)}</li>`).join('')}</ul>` : ''}
-${exp.length ? `<h2>გამოცდილება</h2><ul>${exp.map(e => `<li><b>${esc(e.role)}</b>, ${esc(e.org)}, ${esc(e.when)}${e.verified ? ' <span class="v">(დადასტურებული)</span>' : ''}${e.text ? `<br><small>${esc(e.text)}</small>` : ''}</li>`).join('')}</ul>` : ''}
-<h2>აქტივობები</h2><ul>${S.clubs.filter(x => x.joined).map(x => `<li>${esc(x.name)}</li>`).join('')}<li>მოხალისეობა: ${S.vol} საათი</li></ul>
-${S.recs.filter(r => r.status === 'approved').map(r => `<h2>რეკომენდაცია: ${esc(LECTURERS[r.lect].name)}</h2><p>${esc(r.text)}</p>`).join('')}
-<p><small>„დადასტურებული“ ნიშნით მონიშნულს ადასტურებს ${esc(CONFIG.uni)}.</small></p></body></html>`;
-  await saveFile(`CV-${ME.name.replace(/\s+/g, '-')}.html`, html);
+/* ---------- CV as a typeset A4 PDF: real text in Google Sans, drawn with jspdf ---------- */
+const PDF_C = { ink: '#0b0c0e', ink2: '#4b5059', ink3: '#686e78', line: '#e6e7ea', fill: '#f1f2f4', accent: '#2457f5', accentSoft: '#ebf0ff' };
+/* the photo is cut to a circle on a canvas, so the PDF holds a plain JPEG */
+function cvRoundPhoto(src) {
+  return new Promise(ok => {
+    const img = new Image();
+    img.onload = () => {
+      const n = 360, cnv = document.createElement('canvas'), g = cnv.getContext('2d'); cnv.width = cnv.height = n;
+      g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.beginPath(); g.arc(n / 2, n / 2, n / 2, 0, Math.PI * 2); g.clip(); g.drawImage(img, 0, 0, n, n);
+      ok(cnv.toDataURL('image/jpeg', .9));
+    };
+    img.onerror = () => ok(null);
+    img.src = src;
+  });
+}
+async function cvPdf() {
+  if (ui.busy.cvPdf) return;
+  ui.busy.cvPdf = true; render();
+  try {
+    await Promise.all([loadLib('vendor/jspdf.umd.min.js'), loadLib('vendor/pdf-fonts.js')]);
+    const photo = S.cv.photo ? await cvRoundPhoto(S.cv.photo) : null;
+    await saveFile(`CV-${ME.name.replace(/\s+/g, '-')}.pdf`, cvPdfDoc(photo).output('blob'));
+  } catch { toast('PDF ვერ შეიქმნა. სცადე თავიდან.'); }
+  ui.busy.cvPdf = false; render();
+}
+function cvPdfDoc(photo) {
+  const c = cvData(), sk = skills(), exp = cvExperience(), clubs = S.clubs.filter(x => x.joined), recs = S.recs.filter(r => r.status === 'approved');
+  const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+  pdf.addFileToVFS('GoogleSans-400.ttf', window.PDF_FONTS.regular); pdf.addFont('GoogleSans-400.ttf', 'GoogleSans', 'normal');
+  pdf.addFileToVFS('GoogleSans-600.ttf', window.PDF_FONTS.semibold); pdf.addFont('GoogleSans-600.ttf', 'GoogleSans', 'bold');
+  pdf.setProperties({ title: `${ME.name}, CV`, author: ME.name, creator: CONFIG.app }); pdf.setLanguage('ka');
+  const W = 595.28, H = 841.89, M = 50, R = W - M, TOP = 56, BOTTOM = H - 64;
+  let y = M;
+  const font = (size, weight = 'normal', color = PDF_C.ink) => { pdf.setFont('GoogleSans', weight); pdf.setFontSize(size); pdf.setTextColor(color); };
+  const need = h => { if (y + h > BOTTOM) { pdf.addPage(); y = TOP; } };
+  /* a wrapped paragraph that starts at y and moves it down, breaking pages as needed */
+  const para = (text, x, width, lh) => { pdf.splitTextToSize(text, width).forEach(l => { need(lh); pdf.text(l, x, y, { baseline: 'top' }); y += lh; }); };
+  /* the university's mark: a filled accent circle with a drawn tick */
+  const badge = (x, cy, r = 4.5) => {
+    pdf.setFillColor(PDF_C.accent); pdf.circle(x + r, cy, r, 'F');
+    pdf.setDrawColor('#ffffff'); pdf.setLineWidth(1.1); pdf.setLineCap('round'); pdf.setLineJoin('round');
+    pdf.lines([[r * .38, r * .38], [r * .72, -r * .8]], x + r * .55, cy + r * .02);
+    return x + r * 2;
+  };
+  const heading = title => { need(46); y += 18; font(10.5, 'bold', PDF_C.accent); pdf.text(title, M, y, { baseline: 'top' }); y += 17; pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, y, R, y); y += 10; };
+  /* chips wrap across rows like the app's cv-chips */
+  const chips = (items, bg) => {
+    const h = 19, gap = 6; let x = M; need(h + gap);
+    for (const { text, tail } of items) {
+      font(9.5); const tw = pdf.getTextWidth(text); font(9.5, 'bold'); const lw = tail ? pdf.getTextWidth(tail) + 5 : 0; const w = tw + lw + 18;
+      if (x + w > R) { x = M; y += h + gap; need(h + gap); }
+      pdf.setFillColor(bg); pdf.roundedRect(x, y, w, h, h / 2, h / 2, 'F');
+      font(9.5); pdf.text(text, x + 9, y + h / 2, { baseline: 'middle' });
+      if (tail) { font(9.5, 'bold', PDF_C.accent); pdf.text(tail, x + 9 + tw + 5, y + h / 2, { baseline: 'middle' }); }
+      x += w + gap;
+    }
+    y += h + gap;
+  };
+
+  /* header: photo, name, headline, contacts */
+  const P = 78, tx = M + P + 20;
+  if (photo) pdf.addImage(photo, 'JPEG', M, y, P, P);
+  else { pdf.setFillColor(PDF_C.accentSoft); pdf.circle(M + P / 2, y + P / 2, P / 2, 'F'); font(26, 'bold', PDF_C.accent); pdf.text(initials(ME.name), M + P / 2, y + P / 2, { align: 'center', baseline: 'middle' }); }
+  font(24, 'bold'); pdf.text(ME.name, tx, y + 4, { baseline: 'top' });
+  let hy = y + 36;
+  if (c.headline) { font(12, 'normal', PDF_C.ink2); pdf.text(c.headline, tx, hy, { baseline: 'top' }); hy += 19; }
+  font(9.5, 'normal', PDF_C.ink3);
+  const contacts = [ME.email, ME.phone, ...Object.values(c.links).filter(Boolean)];
+  let cx = tx;
+  for (const t of contacts) { const w = pdf.getTextWidth(t); if (cx > tx && cx + w > R) { cx = tx; hy += 14; } pdf.text(t, cx, hy, { baseline: 'top' }); cx += w + 16; }
+  y = Math.max(y + P, hy + 14) + 18;
+
+  /* key facts strip */
+  const facts = [[gpa().toFixed(2), 'GPA'], [String(credits()), 'ECTS კრედიტი'], [String(sk.length), 'დადასტურებული უნარი'], [`${S.vol}`, 'მოხალისეობის საათი']];
+  const fw = (R - M) / facts.length;
+  pdf.setFillColor(PDF_C.accentSoft); pdf.roundedRect(M, y, R - M, 54, 10, 10, 'F');
+  facts.forEach(([v, l], i) => { const fx = M + 16 + i * fw; font(17, 'bold'); pdf.text(v, fx, y + 11, { baseline: 'top' }); font(8.5, 'normal', PDF_C.ink2); pdf.text(l, fx, y + 34, { baseline: 'top' }); });
+  y += 54;
+
+  if (c.about) { heading('ჩემ შესახებ'); font(10.5, 'normal', PDF_C.ink); para(c.about, M, R - M, 15.5); }
+
+  heading('განათლება');
+  need(34); font(11, 'bold'); pdf.text(ME.program, M, y, { baseline: 'top' }); font(9.5, 'normal', PDF_C.ink3); pdf.text(ME.year, R, y + 1, { align: 'right', baseline: 'top' }); y += 16;
+  font(10, 'normal', PDF_C.ink2); pdf.text(`${CONFIG.uni}, ${CONFIG.faculty}`, M, y, { baseline: 'top' }); y += 15;
+
+  heading('უნარები');
+  if (sk.length) {
+    need(40); const bx = badge(M, y + 6); font(9, 'normal', PDF_C.ink2); pdf.text('დადასტურებული უნივერსიტეტის მიერ, ნიშნით', bx + 6, y + 6, { baseline: 'middle' }); y += 17;
+    chips(sk.map(s => ({ text: s.name, tail: s.grade })), PDF_C.accentSoft);
+  }
+  if (c.skills.length) { need(40); y += 2; font(9, 'normal', PDF_C.ink2); pdf.text('საკუთარი უნარები', M, y + 6, { baseline: 'middle' }); y += 17; chips(c.skills.map(text => ({ text })), PDF_C.fill); }
+
+  if (c.langs.length) {
+    heading('ენები');
+    const half = (R - M) / 2;
+    c.langs.forEach((l, i) => { const x = M + (i % 2) * half; if (i % 2 === 0) need(18); font(10.5); pdf.text(l.n, x, y, { baseline: 'top' }); font(10, 'normal', PDF_C.ink3); pdf.text(l.lvl, i % 2 ? R : x + half - 24, y, { align: 'right', baseline: 'top' }); if (i % 2 || i === c.langs.length - 1) y += 18; });
+  }
+
+  if (exp.length) {
+    heading('გამოცდილება');
+    exp.forEach((e, i) => {
+      need(36); if (i) y += 8;
+      font(11, 'bold'); pdf.text(e.role, M, y, { baseline: 'top' });
+      if (e.verified) badge(M + pdf.getTextWidth(e.role) + 6, y + 7);
+      font(9.5, 'normal', PDF_C.ink3); pdf.text(e.when, R, y + 1, { align: 'right', baseline: 'top' }); y += 16;
+      font(10, 'normal', PDF_C.ink2); para(e.org, M, R - M - 90, 14);
+      if (e.text) { font(10, 'normal', PDF_C.ink); y += 2; para(e.text, M, R - M, 14.5); }
+    });
+  }
+
+  heading('აქტივობები');
+  [...clubs.map(x => [x.name, 'კლუბის წევრი']), ['მოხალისეობა', `${S.vol} საათი`]].forEach(([t, sub]) => {
+    need(18); font(10.5); pdf.text(t, M, y, { baseline: 'top' }); badge(M + pdf.getTextWidth(t) + 6, y + 7);
+    font(9.5, 'normal', PDF_C.ink3); pdf.text(sub, R, y + 1, { align: 'right', baseline: 'top' }); y += 18;
+  });
+
+  recs.forEach(r => {
+    const L = LECTURERS[r.lect];
+    heading(`რეკომენდაცია: ${L.name}`);
+    font(9.5, 'normal', PDF_C.ink3); need(16); pdf.text(L.title, M, y, { baseline: 'top' }); y += 17;
+    font(10, 'normal', PDF_C.ink2); para(r.text, M, R - M, 14.5);
+  });
+
+  /* footer on every page */
+  const n = pdf.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    pdf.setPage(i); pdf.setDrawColor(PDF_C.line); pdf.setLineWidth(.6); pdf.line(M, H - 44, R, H - 44);
+    const bx = badge(M, H - 31, 3.5); font(8, 'normal', PDF_C.ink3);
+    pdf.text(`ამ ნიშნით მონიშნულს ადასტურებს ${CONFIG.uni}. შექმნილია აპლიკაციაში „${CONFIG.app}“.`, bx + 6, H - 31, { baseline: 'middle' });
+    if (n > 1) pdf.text(`${i} / ${n}`, R, H - 31, { align: 'right', baseline: 'middle' });
+  }
+  return pdf;
 }
 
 Object.assign(SUB, { cv: vCV });
 Object.assign(A, {
-  cvSave: () => cvSave(),
+  cvPdf: () => cvPdf(),
   cvEdit: el => cvEditSheet(el.dataset.v),
   cvDelSkill: el => { S.cv.skills.splice(+el.dataset.i, 1); save(); render(); },
   cvDelLang: el => { S.cv.langs.splice(+el.dataset.i, 1); save(); render(); },
