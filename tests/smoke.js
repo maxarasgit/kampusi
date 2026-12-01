@@ -81,9 +81,9 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   // events
   home(); open('events'); click('[data-a=evf][data-v=ჰაკათონი]'); click('[data-a=rsvp]'); click('[data-a=checkin]');
   // attendance by camera
-  home(); open('scan'); if (doc.querySelector('[data-a=scanNow]')) { click('[data-a=scanNow]'); await wait(1600); } console.log('scan', !!doc.querySelector('.card.success') || text().includes('ლექციები აღარ'));
+  home(); open('scan'); click('[data-a=camStart]'); await wait(50); console.log('scan', !!doc.querySelector('.att-err[role=alert]'));
   // club fund, tickets, challenge, settings
-  home(); open('club', 'bb'); click('[data-a=donateSheet]'); click('[data-a=donate][data-v="20"]'); console.log('fund', text().includes('1280'));
+  home(); open('club', 'bb'); click('[data-a=donateSheet][data-id=bb]'); click('[data-a=donate][data-id=bb][data-v="20"]'); console.log('fund', text().includes('1,280'), S().clubs.find(c => c.id === 'bb').fund.xp === 1280);
   home(); open('events'); click('[data-a=evf][data-v=ყველა]'); click('[data-a=buyTicket]'); click('[data-a=buyDo]'); console.log('ticket', !!doc.querySelector('.ticket-pass'));
   home(); open('challenge', 'ch1'); submit('form[data-f=challenge]', { answer: 'SELECT * FROM orders' }); await wait(5300); console.log('challenge', text().includes('9/10'));
   home(); open('notifs'); if (doc.querySelector('[data-a=readAll]')) click('[data-a=readAll]');
