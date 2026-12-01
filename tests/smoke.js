@@ -1,0 +1,108 @@
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const html = fs.readFileSync(process.argv[2], 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/#today', pretendToBeVisual: true });
+const { window } = dom; const doc = window.document;
+const errors = [];
+window.addEventListener('error', e => errors.push(e.message));
+window.HTMLElement.prototype.scrollIntoView = () => {};
+window.scrollTo = () => {};
+window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 10 }) : () => {}, set: () => true });
+const click = sel => { const el = doc.querySelector(sel); if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); };
+const submit = (sel, vals = {}) => { const f = doc.querySelector(sel); if (!f) throw new Error('missing ' + sel); for (const [k, v] of Object.entries(vals)) f.elements[k].value = v; f.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const open = (v, id) => { const b = doc.createElement('button'); b.dataset.a = 'open'; b.dataset.v = v; if (id) b.dataset.id = id; doc.body.appendChild(b); b.click(); b.remove(); };
+const home = () => { let k = 0; while (doc.querySelector('header .back') && k++ < 10) click('header .back'); };
+const S = () => JSON.parse(window.localStorage.getItem('kampusi'));
+const text = () => doc.getElementById('main').textContent;
+const dash = () => { const t = doc.getElementById('app').textContent + doc.getElementById('sheet').textContent; const m = t.match(/.{0,30}[–—].{0,30}/); if (m) throw new Error('dash on screen: ' + m[0]); };
+(async () => {
+  await wait(300); click('[data-a=start]'); await wait(500);
+  for (const t of ['today', 'study', 'career', 'money', 'campus']) { click(`[data-a=tab][data-v=${t}]`); if (!doc.querySelector('h1')) throw new Error('no h1 ' + t); dash(); }
+  const subs = [['needs'], ['work'], ['funds'], ['news'], ['perks'], ['notifs'], ['ai'], ['chat'], ['course', 'CS301'], ['tutor', 'CS301'], ['calendar'], ['wallet'], ['canteen'], ['inbox'], ['dm', 'dm1'], ['search'], ['swap'], ['electives'], ['grades'], ['exams'], ['group', 'CS301'], ['certNew'], ['appNew'], ['requests'], ['app', 'a0'], ['abroad'], ['abroadItem', 'ab1'], ['abroadItem', 'ab3'], ['pay'], ['perks'], ['gig', 'gig1'], ['gig', 'gig2'], ['tutoring'], ['fund', 'f-it'], ['fund', 'f-uni'], ['cv'], ['profile'], ['invite', 'iv1'], ['recs'], ['recNew'], ['jobs'], ['job', 'j1'], ['interview'], ['mentors'], ['events'], ['community'], ['post', 'p1'], ['postNew'], ['clubs'], ['club', 'bb'], ['clubNew'], ['scan'], ['rewards'], ['profile'], ['personal'], ['notifSettings'], ['privacy'], ['security'], ['help'], ['about'], ['talent'], ['challenges'], ['challenge', 'ch1'], ['club', 'deb']];
+  for (const [v, id] of subs) { home(); open(v, id); if (!doc.querySelector('h1') && !doc.querySelector('.chat') && !doc.querySelector('.idcard') && !doc.querySelector('.search-bar')) throw new Error('empty ' + v); dash(); }
+  home();
+  // tutor: cards, quiz, plan, ask
+  open('tutor', 'CS301'); console.log('tutor hero', !!doc.querySelector('.tutor-hero'), doc.querySelectorAll('details.topic').length);
+  click('[data-a=seg][data-v=cards]'); for (let i = 0; i < 6; i++) { click('[data-a=fcFlip]'); click(`[data-a=fcMark][data-v="${i % 2}"]`); } console.log('deck done', !!doc.querySelector('[data-a=fcRestart][data-v=left]')); click('[data-a=fcRestart][data-v=left]'); console.log('repeat left', text().includes('ბარათი 1/3'));
+  click('[data-a=seg][data-v=quiz]'); click('[data-a=quizStart][data-v=all]'); for (let i = 0; i < 5 && doc.querySelector('[data-a=quizAnswer]'); i++) { click(`[data-a=quizAnswer][data-v="${i % 2}"]`); console.log('feedback', !!doc.querySelector('.feedback')); click('[data-a=quizNext2]'); }
+  console.log('quiz result', doc.querySelector('.result')?.textContent.replace(/\s+/g, ' ').slice(0, 90)); if (doc.querySelector('[data-a=quizStart][data-v=wrong]')) { click('[data-a=quizStart][data-v=wrong]'); console.log('retry wrong', !!doc.querySelector('[data-a=quizAnswer]')); }
+  click('[data-a=seg][data-v=plan]'); click('[data-a=planDone]'); console.log('plan items', doc.querySelectorAll('[data-a=planDone]').length);
+  click('[data-a=seg][data-v=sum]'); submit('form[data-f=tutorAsk]', { q: 'რით განსხვავდება INNER JOIN და LEFT JOIN?' }); await wait(50); console.log('tutor qa', doc.querySelectorAll('.qa').length);
+  // money: tutoring, gig, fund
+  home(); open('tutoring'); click('[data-a=tutorToggle]'); await wait(2700); click('[data-a=tutorReq][data-v=booked]'); click('[data-a=tutorReq][data-v=done]');
+  home(); open('gig', 'gig2'); click('[data-a=gigApply]'); home(); open('fund', 'f-it'); click('[data-a=fundApply]');
+  home(); click('[data-a=tab][data-v=money]'); console.log('money', doc.querySelector('.card.money')?.textContent.replace(/\s+/g, ' ').slice(0, 120));
+  // abroad
+  home(); open('abroadItem', 'ab1'); click('[data-a=abroadTranscript]'); click('[data-a=abroadLetter]'); await wait(50); click('[data-a=abroadLetterSave]');
+  // invite
+  home(); open('invite', 'iv1'); click('[data-a=inviteAccept]'); console.log('invite', !!doc.querySelector('.card.success'));
+  // community
+  home(); open('community'); for (const b of ['team', 'problem', 'q', 'market', 'all']) { click(`[data-a=board][data-v=${b}]`); dash(); } click('[data-a=blogSort][data-v=top]');
+  click('[data-a=board][data-v=problem]'); const before = S().posts.find(p => p.id === 'p2').likes; click('[data-a=like][data-id=p2]'); console.log('upvote', S().posts.find(p => p.id === 'p2').likes === before + 1, S().notifs[0].text.includes('ადმინისტრაციას'));
+  open('post', 'p3'); console.log('official', !!doc.querySelector('.official')); click('[data-a=likeReply]');
+  open('post', 'p1'); click('[data-a=joinRole]'); await wait(50); console.log('joinRole dm', S().dms[0].who === 'დავით ლომიძე', S().dms[0].msgs.some(m => m.me && m.text.includes('SQL')));
+  home(); open('post', 'p6'); click('[data-a=dmStart][data-id=p6]'); console.log('dm from post', S().dms[0].who === 'ანა ტ.');
+  home(); open('community'); open('postNew'); click('[data-a=newKind][data-v=problem]'); submit('form[data-f=post2]', { title: 'ბიბლიოთეკა ადრე იკეტება', text: 'სესიის დროს 22:00-მდე უნდა იყოს ღია' }); console.log('problem post', text().includes('ბიბლიოთეკა ადრე'));
+  home(); open('postNew'); click('[data-a=newKind][data-v=team]'); submit('form[data-f=post2]', { title: 'ვეძებ გუნდს ჰაკათონისთვის', text: 'სამი ადამიანი გვჭირდება', roles: 'React, SQL', event: 'ჰაკათონი' }); console.log('post', text().includes('ვეძებ გუნდს'), doc.querySelectorAll('[data-a=joinRole]').length === 0); dash();
+  submit('form[data-f=reply]', { m: 'მეც მაინტერესებს' }); console.log('reply', text().includes('მეც მაინტერესებს'));
+  home(); open('profile'); click('[data-a=passAdd][data-v=apple]'); click('[data-a=passConfirm]'); console.log('pass', !!S().passes.apple, !!doc.querySelector('#sheet .lock')); dash(); click('[data-a=closeSheet]');
+  click('[data-a=passView]'); click('[data-a=passAdd][data-v=google]'); click('[data-a=passConfirm]'); click('[data-a=closeSheet]'); console.log('pass both', text().includes('Google Wallet')); open('wallet'); console.log('wallet doc', text().includes('Apple Wallet'));
+  home(); open('profile'); click('[data-a=passView]'); click('[data-a=passRemove]'); console.log('pass removed', !S().passes.apple);
+  home(); click('[data-a=tab][data-v=today]'); console.log('ask bar', !!doc.querySelector('.ask-bar'), doc.querySelectorAll('.svc button').length === 4, !doc.querySelector('.fab'));
+  click('[data-a=scEdit]'); click('[data-a=scToggle][data-v=jobs]'); click('[data-a=closeSheet]'); console.log('shortcut edit', S().shortcuts.includes('jobs'), S().shortcuts.length === 4);
+  open('search'); const q = doc.getElementById('q'); q.value = 'ცნობა'; q.dispatchEvent(new window.Event('input', { bubbles: true })); console.log('search ai row', !!doc.querySelector('.ai-row'));
+  home(); open('wallet'); console.log('doc hub', !!doc.querySelector('.doc-actions'), text().includes('მოთხოვნები')); open('rewards'); click('[data-a=seg][data-k=offers][data-v=perks]'); console.log('offers perks', text().includes('ფასდაკლებები'), !!doc.querySelector('[data-a=perk]'));
+  click('[data-a=seg][data-k=offers][data-v=xp]');
+  for (const t of ['study', 'career', 'money', 'campus']) { home(); click(`[data-a=tab][data-v=${t}]`); for (const b of [...doc.querySelectorAll('.svc button')].map(x => x.dataset.v)) { home(); click(`[data-a=tab][data-v=${t}]`); click(`.svc [data-v=${b}]`); if (!doc.querySelector('h1') && !doc.querySelector('.idcard')) throw new Error('tile ' + b); dash(); } }
+  console.log('tiles ok');
+  home(); open('cv'); console.log('cv meter', !!doc.querySelector('.cv-meter'), !!doc.querySelector('[data-a=cvPhoto]'));
+  click('[data-a=cvEdit][data-v=headline]'); submit('#sheet form[data-f=cvHeadline]', { v: 'მონაცემთა ანალიტიკოსი, სტაჟიორი' });
+  click('[data-a=cvEdit][data-v=skills]'); submit('#sheet form[data-f=cvSkill]', { v: 'Power BI' }); click('[data-a=cvQuickSkill]'); click('[data-a=closeSheet]');
+  click('[data-a=cvEdit][data-v=langs]'); submit('#sheet form[data-f=cvLang]', { n: 'გერმანული', lvl: 'A2' });
+  click('[data-a=cvEdit][data-v=exp]'); submit('#sheet form[data-f=cvExp]', { role: 'SQL სტაჟიორი', org: 'GeoRetail', when: 'ზაფხული 2026', text: 'ანგარიშები' });
+  click('[data-a=cvEdit][data-v=links]'); submit('#sheet form[data-f=cvLinks]', { linkedin: 'linkedin.com/in/nino', github: '', web: '' });
+  click('[data-a=cvEdit][data-v=about]'); click('[data-a=cvAboutAI]'); await wait(100); const about = doc.querySelector('#sheet textarea[name=v]')?.value || ''; submit('#sheet form[data-f=cvAbout]', { v: about });
+  const cv = S().cv; console.log('cv data', cv.headline.length > 0, cv.skills.includes('Power BI'), cv.langs.length === 3, cv.exp.length === 1, !!cv.links.linkedin, cv.about.length > 40, text().includes('CV შევსებულია 86%'));
+  click('[data-a=cvDelSkill]'); click('[data-a=cvDelExp]'); console.log('cv delete', S().cv.exp.length === 0); dash();
+  // events
+  home(); open('events'); click('[data-a=evf][data-v=ჰაკათონი]'); click('[data-a=rsvp]'); click('[data-a=checkin]');
+  // attendance by camera
+  home(); open('scan'); if (doc.querySelector('[data-a=scanNow]')) { click('[data-a=scanNow]'); await wait(1600); } console.log('scan', !!doc.querySelector('.card.success') || text().includes('ლექციები აღარ'));
+  // club fund, tickets, challenge, settings
+  home(); open('club', 'bb'); click('[data-a=donateSheet]'); click('[data-a=donate][data-v="20"]'); console.log('fund', text().includes('1280'));
+  home(); open('events'); click('[data-a=evf][data-v=ყველა]'); click('[data-a=buyTicket]'); click('[data-a=buyDo]'); console.log('ticket', !!doc.querySelector('.ticket-pass'));
+  home(); open('challenge', 'ch1'); submit('form[data-f=challenge]', { answer: 'SELECT * FROM orders' }); await wait(5300); console.log('challenge', text().includes('9/10'));
+  home(); open('notifs'); if (doc.querySelector('[data-a=readAll]')) click('[data-a=readAll]');
+  home(); open('notifSettings'); click('[data-a=notifSet]'); home(); open('security'); click('[data-a=deviceOut]'); click('[data-a=twofa]');
+  home(); open('personal'); submit('form[data-f=contact]', { email: 'nino@horizon.edu.ge', phone: '+995 555 00 00 00' });
+  home(); open('profile'); click('[data-a=signOut]'); click('[data-a=signOutDo]'); console.log('signed out', !!doc.querySelector('.signin')); click('[data-a=signIn]');
+  // AI assistant: actions with confirmation
+  home(); open('ai'); if (doc.querySelector('[data-a=aiClear]')) click('[data-a=aiClear]');
+  const say = async q => { submit('form[data-f=ai]', { q }); await wait(2600); };
+  await say('ცნობა სამხედროსთვის'); click('[data-a=aiDo][data-v="1"]'); await wait(1500); console.log('ai cert', S().certs.length > 0);
+  await say('ჩამწერე კონსულტაციაზე ბაზებში'); click('[data-a=aiDo][data-v="1"]'); await wait(1200); console.log('ai consult', !!S().consults.CS301);
+  await say('დამარეგისტრირე კონფერენციაზე'); click('[data-a=aiDo][data-v="1"]'); await wait(1200); console.log('ai ticket', S().tickets.length);
+  await say('ხვალ რა ლექციები მაქვს?'); console.log('ai schedule', doc.querySelectorAll('.ai-row').length > 0);
+  await say('რამდენი გაცდენა მაქვს?'); await say('როგორ ავიღო აკადემიური შვებულება?'); console.log('ai msgs', S().ai.length);
+  // calendar views
+  home(); open('calendar'); click('[data-a=seg][data-v=month]'); click('[data-a=calPick]'); click('[data-a=seg][data-v=day]'); click('[data-a=calNav][data-v="1"]'); click('[data-a=gsync]');
+  // wallet share
+  home(); open('wallet'); click('[data-a=shareSheet]'); click('[data-a=shareMake][data-v="7"]'); console.log('share', text().includes('kampusi.ge/v/')); click('[data-a=open][data-v=verify]'); console.log('verify', text().includes('ნამდვილია'));
+  // canteen
+  home(); open('canteen'); click('[data-a=cart][data-v="1"]'); click('[data-a=cart][data-v="1"]'); click('[data-a=checkout]'); click('[data-a=orderDo]'); console.log('order', text().includes('A41')); await wait(7300); console.log('order ready', text().includes('მზადაა'));
+  // dm
+  home(); open('dm', 'dm1'); submit('form[data-f=dm]', { m: 'კი, დაინტერესებული ვარ' }); await wait(2800); console.log('dm reply', doc.querySelectorAll('.bub').length);
+  // search
+  home(); open('search'); const qi = doc.getElementById('q'); qi.value = 'ბაზ'; qi.dispatchEvent(new window.Event('input', { bubbles: true })); console.log('search hits', doc.querySelectorAll('#searchResults [data-a=searchOpen]').length); click('[data-a=searchOpen]');
+  // older flows
+  home(); open('ai'); click('[data-a=aiAsk]'); await wait(50); console.log('ai msgs', doc.querySelectorAll('.bub').length);
+  home(); open('certNew'); submit('form[data-f=cert]'); await wait(2400); console.log('cert', !!doc.getElementById('certCanvas'));
+  home(); open('club', 'bb'); click('[data-a=join]'); click('[data-a=vote]');
+  home(); click('[data-a=tab][data-v=today]'); console.log('needs', [...doc.querySelectorAll('.list .item .t')].slice(0, 5).map(x => x.textContent).join(' | '));
+  home(); click('[data-a=tab][data-v=campus]'); click('.svc [data-v=rewards]'); click('[data-a=rwc][data-v=კვება]'); click('[data-a=redeem]'); click('[data-a=redeemDo]'); console.log('voucher', !!doc.querySelector('.voucher'), text().includes('RW-')); click('[data-a=voucherUse]');
+  home(); open('rewards'); dash();
+  dash();
+  console.log('ERRORS', errors);
+  process.exit(0);
+})().catch(e => { console.error('FAIL', e.message, errors); process.exit(1); });

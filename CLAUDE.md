@@ -1,0 +1,76 @@
+# კამპუსი
+
+Georgian student super app for the EduCreathon pitch. Phone-first web app, hosted free on GitHub Pages at https://maxarasgit.github.io/kampusi/. There is no build step: the files in this repo are the site.
+
+## Pages
+
+- `index.html` is the student app.
+- `verify.html` is the public certificate check, opened from the certificate QR.
+- `id.html` is the public student ID check, opened from the profile QR.
+- `lecturer.html` is the lecturer's attendance screen for a laptop or projector. Its QR changes every 10 seconds.
+- `vendor/` holds the bundled libraries: qrcode, jsQR and jspdf. Load anything not needed at startup with `loadLib()`.
+
+## Non-negotiable rules
+
+- UI copy is Georgian. Never use em dashes, en dashes, middots, arrows or checkmark characters in UI text. Grammatical hyphens such as `QR-კოდი` are fine.
+- No "demo" or "test" labels in the UI. The only exception is the certificate watermark "ნიმუში".
+- AI uses no paid services. Real AI is Google Gemini on its free tier, called only through the Cloudflare Worker relay in `worker/` (Lane F). The Gemini key lives only in the Worker as a secret and never in the site code.
+- Every AI feature also has a local simulated path, built from the student's real data in `S` with thinking states and typing effects. The app calls the relay first and quietly falls back to the simulated path on any error, timeout (8 seconds) or rate limit. The UI looks the same either way, so a dead network on stage never breaks a demo.
+- Lecture recording uses the browser's built-in speech recognition (`webkitSpeechRecognition`, language `ka-GE`) for live transcription. Where it is not available, use an uploaded or sample transcript.
+- White, premium, calm UI in Google Sans. Reuse the existing CSS variables and components. Never invent a new style for something that already exists.
+- Production quality: no dead code, no duplicate logic, no unused files, consistent naming. Escape every dynamic value with `esc()`.
+
+## Architecture (index.html)
+
+- Views are functions that return HTML strings. `render()` redraws the app.
+- Clicks are delegated: `data-a="name"` calls `A.name(el)`, and `data-f="name"` forms call `F.name(form)`.
+- `S` is persisted state in localStorage, merged with the seed by `hydrate()`. `ui` holds transient state.
+- Navigation:
+  - `TABS` holds the five tabs and `SUB` holds the sub-screens;
+  - `go(v, id)` pushes a screen and `land(v, id)` sets a tab and screen;
+  - the service tiles are registered in `SVC`.
+- Signing uses WebCrypto ECDSA P-256 through `signToken()` and `verifyToken()`. Public pages verify with the public key only.
+
+## Verify before you report
+
+1. Check for syntax errors.
+2. Run `npm install` once, then `node tests/smoke.js index.html`. It must print `ERRORS []`.
+3. Click through the feature you changed in a real browser at phone size (390 by 844). Check that its empty, error and success states all look right.
+4. Grep your new UI strings for the forbidden characters.
+
+## Working style
+
+Do one step at a time. When it is finished, say in plain words what was built and how it was checked, then stop.
+
+## Lanes
+
+`index.html` is one large file, so parallel sessions editing it will conflict. Lane 0 runs alone first. After that, each lane works on its own branch in its own git worktree and touches only its own files.
+
+- **Lane 0, split the app (run alone, first):**
+  - move the CSS into `css/app.css`;
+  - move the JavaScript into ordered classic scripts in `js/`: `core.js` (state, helpers, render, navigation), `data.js` (seed data), one file per area, and `boot.js` last;
+  - make each feature file register itself with `Object.assign(A, …)`, `Object.assign(SUB, …)` and `SVC`;
+  - behaviour and visuals must stay identical, with smoke passing;
+  - merge to `main` before any other lane starts.
+- **Lane A, lecture-to-exam copilot** (`js/copilot.js`):
+  - record or upload a lecture, then a simulated processing pipeline;
+  - outputs: summary, key terms, flashcards, a practice exam with scoring, likely exam questions and a day-by-day plan up to the exam date;
+  - reuse the existing tutor components.
+- **Lane B, AI form autofill** (`js/forms.js`): an Erasmus+ application that fills field by field from the student's profile, grades and CV, with a templated motivation letter the student can edit. Export it as a PDF.
+- **Lane C, CV PDF export** (`js/cv.js`): a real, well-typeset PDF of the CV built with jspdf, including the photo.
+- **Lane D, canteen live demo** (`js/canteen.js`, `kitchen.html`):
+  - a student orders on the phone, the order appears instantly on the kitchen screen, the kitchen marks it ready, and the phone gets notified;
+  - backend: a free Supabase project with realtime;
+  - put the project URL and anon key in `js/config.js`; with row level security on, the anon key is safe to ship;
+  - the same channel later makes `lecturer.html` show real check-ins.
+- **Lane E, university problems showcase** (`js/problems.js`): the problem a student reports flows to escalation to the administration, a status timeline, and a resolution the student sees.
+
+- **Lane F, AI relay** (`worker/`, `js/ai.js`):
+  - a Cloudflare Worker that forwards prompts to Gemini Flash on the free tier;
+  - the key is stored with `wrangler secret put GEMINI_KEY`;
+  - only requests from `https://maxarasgit.github.io` are allowed, with a per-IP rate limit, a capped prompt size and a fixed system prompt per feature;
+  - `js/ai.js` exposes `ai(feature, input, fallback)` with streaming, the timeout and the simulated fallback.
+
+  Lanes A, B and the AI assistant call `ai()`, so build Lane F early and let them use the fallback until it is live.
+
+Merge one lane at a time into `main` and run smoke after each merge.
