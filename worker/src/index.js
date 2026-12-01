@@ -1,5 +1,5 @@
 /* Kampusi relay: forwards AI prompts to Gemini on the free tier and signs certificates, student IDs, attendance codes and recommendation letters.
-   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL, GEMINI_FALLBACK_MODEL. Bindings: LIMITER, PHOTOS (KV). */
+   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODELS. Bindings: LIMITER, PHOTOS (KV, student ID photos), STATE (KV, AI answers, used-up models, the model list). */
 
 const MAX_BODY = 20000; // characters in one request
 const MAX_INPUT = 9000; // characters of feature input sent to the model
@@ -8,9 +8,16 @@ const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attend
 const CERT_DAYS = 90;
 const MAX_PHOTO = 12000; // bytes of one student ID photo
 const PHOTO_DAYS = 30; // a photo is forgotten this long after it was stored
-const RETRY_STATUS = new Set([429, 500, 503]); // Gemini answers these when it is busy
-const RETRY_PAUSE = 300; // milliseconds before the second try on the same model
-const ATTEMPT_WAIT = [2500, 2000, 2000]; // milliseconds each try may wait for Gemini to start answering: the app gives up after 8 seconds
+const QUOTA_TZ = 'America/Los_Angeles'; // Gemini's free quota resets at midnight Pacific
+const ATTEMPT_WAIT = 3500; // milliseconds one model may take to start answering
+const DEADLINE = 7500; // milliseconds from the request to the last try: the app gives up after 8 seconds
+const BUSY_PAUSE = 60000; // milliseconds a model that hit a per-minute limit is skipped
+const ANSWER_TTL = 86400; // seconds an AI answer stays cached
+const MODELS_TTL = 86400, MODELS_RETRY = 3600; // seconds the model list from Google is kept, or the wait after it could not be read
+const REPLAY_CHUNK = 48, REPLAY_GAP = 15; // characters and milliseconds per step when a cached answer streams
+/* words in a model's name that mark one that does not write text answers, or is not free */
+const NOT_FREE_TEXT = new Set(['embed', 'embedding', 'image', 'imagen', 'audio', 'tts', 'live', 'robotics', 'computer', 'pro']);
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PHOTO_PATH = /^\/photo\/([\w-]{16})$/;
 
 /* the one student of the pitch. A real deployment reads this from the university's records after the student signs in. */
@@ -118,33 +125,115 @@ const ROUTES = {
     need(ROOMS[b.c] !== undefined && ROOMS[b.c] === b.r, 'lecture');
     return batch(await signer(env, 'ATT_KEY'), ATT_STEP, t => ({ k: 'a', c: b.c, r: b.r, t }));
   },
-  /* AI: streams plain text as Gemini writes it */
-  '/ai': async (b, env, cors) => {
+  /* AI: streams plain text as Gemini writes it; an answer seen before streams from the cache */
+  '/ai': async (b, env, cors, ctx) => {
     need(Object.hasOwn(FEATURES, b.feature), 'feature');
     need(typeof b.input === 'string' && b.input.trim().length > 0, 'input');
     if (b.input.length > MAX_INPUT) throw new Refusal(413, 'input too long');
-    const up = await gemini(env, JSON.stringify({ system_instruction: { parts: [{ text: FEATURES[b.feature] }] }, contents: [{ role: 'user', parts: [{ text: b.input }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }));
-    if (!up.ok || !up.body) throw new Refusal(up.status === 429 ? 429 : 502, `gemini ${up.status}`);
-    return new Response(up.body.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+    const key = `ai:${await sha256(`${b.feature}\n${b.input}`)}`, hit = await env.STATE.get(key, 'json');
+    const answer = (stream, cache, model) => new Response(stream.pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'access-control-expose-headers': 'x-cache, x-model', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-cache': cache, 'x-model': model } });
+    if (hit) return answer(replay(hit.text), 'hit', hit.model);
+    const { up, model } = await gemini(env, ctx, FEATURES[b.feature], b.input);
+    return answer(up.body.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(remember(env, ctx, key, model)), 'miss', model);
   },
 };
 
-/* One streaming request to Gemini: the main model, the main model again after a short pause, then the fallback model.
-   Only a busy answer (429, 500, 503) or no answer in time moves on to the next try; the stream itself is left alone. */
-async function gemini(env, body) {
-  const models = [env.GEMINI_MODEL, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter(Boolean);
-  let up;
-  for (const [i, model] of models.entries()) {
-    if (i === 1) await new Promise(r => setTimeout(r, RETRY_PAUSE));
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ATTEMPT_WAIT[i]);
+const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const quotaDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: QUOTA_TZ }).format(new Date());
+
+/* ---------- Models: the configured chain, then any other free text model Google lists ---------- */
+const configured = env => env.GEMINI_MODELS.split(',').map(m => m.trim()).filter(Boolean);
+let listing; // the daily ListModels call in progress, shared by the requests that find the list missing
+async function refreshModels(env) {
+  let list = [], ttl = MODELS_TTL;
+  try {
+    for (let page = ''; ;) {
+      const res = await fetch(`${GEMINI}?pageSize=1000${page}`, { headers: { 'x-goog-api-key': env.GEMINI_KEY }, signal: AbortSignal.timeout(5000) });
+      if (!res.ok) throw new Error(`models ${res.status}`);
+      const j = await res.json();
+      list.push(...(j.models || []).filter(m => m.supportedGenerationMethods?.includes('generateContent')).map(m => m.name.replace(/^models\//, '')));
+      if (!j.nextPageToken) break;
+      page = `&pageToken=${encodeURIComponent(j.nextPageToken)}`;
+    }
+    list = list.filter(id => !id.split(/[-_.:]/).some(w => NOT_FREE_TEXT.has(w))).sort();
+  } catch { list = []; ttl = MODELS_RETRY; }
+  await env.STATE.put('models', JSON.stringify(list), { expirationTtl: ttl });
+}
+/* the list is read from the cache; when it has expired, a request refreshes it in the background and goes on without it */
+async function listed(env, ctx) {
+  const cached = await env.STATE.get('models', 'json');
+  if (cached) return cached;
+  ctx.waitUntil(listing ||= refreshModels(env).finally(() => { listing = null; }));
+  return [];
+}
+const chain = async (env, ctx) => [...new Set([...configured(env), ...await listed(env, ctx)])];
+
+/* models that cannot answer for now, by state: quota (the daily quota is hit), missing (404) or busy (a per-minute limit, until a time).
+   The day is part of the key, so quota and missing end at midnight Pacific. */
+const spentKey = () => `spent:${quotaDay()}`;
+const unavailable = mark => mark && (mark.state !== 'busy' || mark.until > Date.now());
+const spentToday = async env => await env.STATE.get(spentKey(), 'json') || {};
+const markSpent = async (env, model, mark) => env.STATE.put(spentKey(), JSON.stringify({ ...Object.fromEntries(Object.entries(await spentToday(env)).filter(([, m]) => unavailable(m))), [model]: mark }), { expirationTtl: 2 * 86400 });
+/* Gemini's 429 names the quota it hit: only a per-day quota keeps the model out until midnight Pacific; a per-minute or unreadable one for a minute */
+async function limitMark(res) {
+  const daily = await res.json().then(j => /perday/i.test(JSON.stringify(j.error?.details)), () => false);
+  return daily ? { state: 'quota' } : { state: 'busy', until: Date.now() + BUSY_PAUSE };
+}
+
+/* models and which of them are used up today, for the pitch page */
+async function modelStatus(env, ctx) {
+  const spent = await spentToday(env), main = new Set(configured(env));
+  return { day: quotaDay(), models: (await chain(env, ctx)).map(model => ({ model, extra: !main.has(model), state: unavailable(spent[model]) ? spent[model].state : 'ready' })) };
+}
+
+/* One streaming request to Gemini, by the first model that answers: a 429 marks the model unavailable for a minute or the day, a 404 for the day,
+   any other failure or a slow start moves on to the next one. Gemma takes no system instruction, so it comes first in the user's text. */
+async function gemini(env, ctx, system, input) {
+  const spent = await spentToday(env), started = Date.now();
+  let failed = 429;
+  for (const model of await chain(env, ctx)) {
+    const left = DEADLINE - (Date.now() - started);
+    if (unavailable(spent[model])) continue;
+    if (left < 500) break;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), Math.min(left, ATTEMPT_WAIT));
+    const user = { role: 'user', parts: [{ text: model.startsWith('gemma') ? `${system}\n\n${input}` : input }] };
+    let up;
     try {
-      up = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body, signal: stop.signal,
+      up = await fetch(`${GEMINI}/${model}:streamGenerateContent?alt=sse`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, signal: stop.signal,
+        body: JSON.stringify({ ...(model.startsWith('gemma') ? {} : { system_instruction: { parts: [{ text: system }] } }), contents: [user], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }),
       });
-    } catch { up = new Response(null, { status: 503 }); } finally { clearTimeout(timer); }
-    if (!RETRY_STATUS.has(up.status)) break;
+    } catch { failed = 504; continue; } finally { clearTimeout(timer); }
+    if (up.ok && up.body) return { up, model };
+    if (up.status === 429 || up.status === 404) {
+      spent[model] = up.status === 429 ? await limitMark(up) : { state: 'missing' };
+      ctx.waitUntil(markSpent(env, model, spent[model]));
+    } else { await up.body?.cancel(); failed = up.status; }
   }
-  return up;
+  throw new Refusal(failed === 429 ? 429 : 502, `gemini ${failed}`);
+}
+
+/* a finished answer is kept for a day; one that stops half way is not */
+function remember(env, ctx, key, model) {
+  let text = '';
+  return new TransformStream({
+    transform(chunk, ctl) { text += chunk; ctl.enqueue(chunk); },
+    flush() { if (text.trim()) ctx.waitUntil(env.STATE.put(key, JSON.stringify({ text, model }), { expirationTtl: ANSWER_TTL })); },
+  });
+}
+
+/* a cached answer streams in small steps, so the app types it the same way as a live one */
+function replay(text) {
+  const chars = Array.from(text);
+  let at = 0;
+  return new ReadableStream({
+    async pull(ctl) {
+      if (at >= chars.length) return ctl.close();
+      await sleep(REPLAY_GAP);
+      ctl.enqueue(chars.slice(at, at += REPLAY_CHUNK).join(''));
+    },
+  });
 }
 
 /* Gemini server-sent events in, the answer's text out */
@@ -168,22 +257,23 @@ async function photo(name, env, cors) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const origin = req.headers.get('origin');
     if (origin !== env.ORIGIN) return new Response('forbidden', { status: 403 });
     const cors = { 'access-control-allow-origin': env.ORIGIN, vary: 'origin' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
-    const { pathname } = new URL(req.url), name = req.method === 'GET' && pathname.match(PHOTO_PATH)?.[1], route = ROUTES[pathname];
-    if (!name && (req.method !== 'POST' || !route)) return new Response('not found', { status: 404, headers: cors });
+    const { pathname } = new URL(req.url), name = req.method === 'GET' && pathname.match(PHOTO_PATH)?.[1], route = ROUTES[pathname], models = req.method === 'GET' && pathname === '/models';
+    if (!name && !models && (req.method !== 'POST' || !route)) return new Response('not found', { status: 404, headers: cors });
     const ip = req.headers.get('cf-connecting-ip') || 'unknown';
     if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) return new Response('slow down', { status: 429, headers: cors });
     if (name) return photo(name, env, cors);
+    if (models) return Response.json(await modelStatus(env, ctx), { headers: { ...cors, 'cache-control': 'no-store' } });
     try {
       const text = await req.text();
       if (text.length > MAX_BODY) throw new Refusal(413, 'body too long');
       let body; try { body = JSON.parse(text); } catch { throw new Refusal(400, 'json'); }
       need(body && typeof body === 'object', 'json');
-      const out = await route(body, env, cors);
+      const out = await route(body, env, cors, ctx);
       return out instanceof Response ? out : Response.json(out, { headers: { ...cors, 'cache-control': 'no-store' } });
     } catch (e) {
       return new Response(e instanceof Refusal ? e.message : 'error', { status: e instanceof Refusal ? e.status : 500, headers: cors });

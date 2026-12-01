@@ -135,8 +135,9 @@ function lecLoadSample(c) {
 
 /* ---------- Processing: thinking states while the relay or the local path works ---------- */
 const onLecScreen = () => ['lecNew', 'copilot'].includes(ui.stack.at(-1)?.v);
+const lecClean = raw => tidy(raw.replace(/\s+/g, ' ').trim()).slice(0, LEC_MAX);
 async function lecProcess(c, title, raw) {
-  const text = tidy(raw.replace(/\s+/g, ' ').trim()).slice(0, LEC_MAX);
+  const text = lecClean(raw);
   if (ui.lecBusy) return;
   if (!COURSES[c]?.current) { ui.lecErr = 'აირჩიე საგანი.'; render(); return; }
   if (text.length < LEC_MIN) { ui.lecErr = `ტრანსკრიპტი ძალიან მოკლეა. საჭიროა მინიმუმ ${LEC_MIN} სიმბოლო, ახლა ${text.length}-ია.`; render(); return; }

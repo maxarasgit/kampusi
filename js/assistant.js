@@ -104,11 +104,13 @@ function aiReply(q) {
   return { text: f.answer, source: f.source, handoff: f.handoff, chips: f.handoff ? [] : ['რამდენი გაცდენა მაქვს?'] };
 }
 
-/* the relay gets a compact snapshot of the student's own data with each question; the model's answers rest on it */
+/* the relay gets a compact snapshot of the student's own data with each question; the model's answers rest on it.
+   The clock is given to the hour and the next lecture by itself, so the question reads the same all hour and the relay's cached answers match. */
 const assistantContext = () => {
-  const now = Date.now(), current = Object.keys(COURSES).filter(k => COURSES[k].current);
+  const now = Date.now(), current = Object.keys(COURSES).filter(k => COURSES[k].current), next = nextClass();
   return [
-    `დღეს: ${WD[new Date(now).getDay()]}, ${fmtDate(now)}, ${fmtTime(now)}`,
+    `დღეს: ${WD[new Date(now).getDay()]}, ${fmtDate(now)}, ${String(new Date(now).getHours()).padStart(2, '0')}:00`,
+    `შემდეგი ლექცია: ${next ? `${WD[next.day]}, ${next.s.start} ${COURSES[next.s.c].name} (${next.s.type}, ოთახი ${roomOf(next.s)})` : 'არ არის'}`,
     `სტუდენტი: ${ME.name}, ${ME.program}, ${ME.year}, GPA ${gpa().toFixed(2)}, ${credits()} კრედიტი, ${num(S.xp)} XP. მენეჯერი: ${MANAGER.name}`,
     `ცხრილი: ${[1, 2, 3, 4, 5].map(d => `${WD[d]} ${slotsOn(d).map(s => `${s.start} ${COURSES[s.c].name} (${s.type}, ოთახი ${roomOf(s)})`).join(', ') || 'ლექცია არ არის'}`).join('. ')}`,
     `ნიშნები: ${gradeList().map(x => `${COURSES[x.c].name} ${x.p} (${x.l})`).join(', ')}`,

@@ -130,13 +130,16 @@ function vReco(id) {
 }
 
 /* ---------- Writing the reason ---------- */
+/* what the reason is written from: the course, the grade in it and the skills confirmed there */
+const recoFacts = d => ({ c: COURSES[d.course], pts: S.grades[d.course], sk: skills().filter(s => s.course === d.course).map(s => s.name).join(', ') });
+const recoReasonInput = (d, { c, pts }) => `ლექტორი: ${LECTURERS[c.lect].name}\nსაგანი: ${c.name}, შეფასება ${letter(pts)} (${pts} ქულა)\nმიზანი: ${RECO.PURPOSE_FOR[d.purpose]}${d.org ? `, ორგანიზაცია: ${d.org}` : ''}\nსტუდენტი:\n${cvText()}`;
 async function recoWrite() {
   if (ui.busy.recoWrite || ui.busy.recoSend) return;
   recoCollect();
-  const d = recoForm(), c = COURSES[d.course], pts = S.grades[d.course], sk = skills().filter(s => s.course === d.course).map(s => s.name).join(', '), box = () => document.getElementById('rr');
+  const d = recoForm(), f = recoFacts(d), { c, pts, sk } = f, box = () => document.getElementById('rr');
   ui.busy.recoWrite = true; d.reason = ''; render();
   let updates = 0;
-  const text = await ai('recoReason', `ლექტორი: ${LECTURERS[c.lect].name}\nსაგანი: ${c.name}, შეფასება ${letter(pts)} (${pts} ქულა)\nმიზანი: ${RECO.PURPOSE_FOR[d.purpose]}${d.org ? `, ორგანიზაცია: ${d.org}` : ''}\nსტუდენტი:\n${cvText()}`,
+  const text = await ai('recoReason', recoReasonInput(d, f),
     () => `გამარჯობა, თქვენს საგანში „${c.name}“ ${letter(pts)} შეფასება მივიღე (${pts} ქულა)${sk ? ` და დადასტურებული მაქვს უნარები: ${sk}` : ''}. ვაგზავნი განაცხადს ${RECO.PURPOSE_FOR[d.purpose]}${d.org ? `, ორგანიზაცია: ${d.org}` : ''} და გთხოვთ, დამიწეროთ სარეკომენდაციო წერილი. წინასწარ გიხდით მადლობას.`,
     t => { updates++; if (box()) box().value = t; });
   if (updates <= 1 && box()) { box().value = ''; await new Promise(r => setTimeout(r, 500)); if (box()) await typeInto(box(), text); }
