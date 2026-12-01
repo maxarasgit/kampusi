@@ -77,7 +77,7 @@ const LEVEL = { A: 'მაღალი', B: 'საშუალო', C: 'სა�
 /* ---------- State ---------- */
 const displayDay = () => { const g = T0.getDay(); return g === 0 || g === 6 ? 1 : g; };
 
-const STATE_V = 6;
+const STATE_V = 7;
 const load = () => { try { const raw = localStorage.getItem(CONFIG.storeKey); const s = raw && JSON.parse(raw); return s && s.v === STATE_V ? s : null; } catch { return null; } };
 /* saved data fills in any field a newer version added, so an update never breaks a returning student */
 const hydrate = saved => { const base = seed(); return saved ? { ...base, ...saved, settings: { ...base.settings, ...saved.settings } } : base; };

@@ -57,6 +57,14 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   open('post', 'p1'); click('[data-a=joinRole]'); await wait(50); console.log('joinRole dm', S().dms[0].who === 'დავით ლომიძე', S().dms[0].msgs.some(m => m.me && m.text.includes('SQL')));
   home(); open('post', 'p6'); click('[data-a=dmStart][data-id=p6]'); console.log('dm from post', S().dms[0].who === 'ანა ტ.');
   home(); open('community'); open('postNew'); click('[data-a=newKind][data-v=problem]'); submit('form[data-f=post2]', { title: 'ბიბლიოთეკა ადრე იკეტება', text: 'სესიის დროს 22:00-მდე უნდა იყოს ღია' }); console.log('problem post', text().includes('ბიბლიოთეკა ადრე'));
+  const track = () => [...doc.querySelectorAll('.steps li.done')].length;
+  const mine = () => S().posts.find(p => p.title === 'ბიბლიოთეკა ადრე იკეტება');
+  open('post', mine().id); console.log('problem timeline', track() === 1, !doc.querySelector('.official')); await wait(5300);
+  console.log('problem escalated', !!mine().escalatedAt, mine().likes >= 50, text().includes('გადაეგზავნა'), track() === 2); await wait(5300);
+  console.log('problem review', !!mine().reviewAt, track() === 3); await wait(9300);
+  console.log('problem resolved', !!mine().official, track() === 4, !!doc.querySelector('.official'), S().notifs[0].text.includes('უპასუხა')); dash();
+  console.log('vote escalates', !!S().posts.find(p => p.id === 'p2').escalatedAt);
+  home(); open('community'); click('[data-a=board][data-v=problem]'); console.log('problem stats', doc.querySelectorAll('.stat-row.three .stat').length === 3); dash();
   home(); open('postNew'); click('[data-a=newKind][data-v=team]'); submit('form[data-f=post2]', { title: 'ვეძებ გუნდს ჰაკათონისთვის', text: 'სამი ადამიანი გვჭირდება', roles: 'React, SQL', event: 'ჰაკათონი' }); console.log('post', text().includes('ვეძებ გუნდს'), doc.querySelectorAll('[data-a=joinRole]').length === 0); dash();
   submit('form[data-f=reply]', { m: 'მეც მაინტერესებს' }); console.log('reply', text().includes('მეც მაინტერესებს'));
   home(); open('profile'); click('[data-a=passAdd][data-v=apple]'); click('[data-a=passConfirm]'); console.log('pass', !!S().passes.apple, !!doc.querySelector('#sheet .lock')); dash(); click('[data-a=closeSheet]');

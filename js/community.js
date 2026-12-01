@@ -1,11 +1,8 @@
 /* ---------- Student blog: team listings, university problems, questions, marketplace ---------- */
 const BOARDS = [['all', 'ყველა'], ['team', 'გუნდები'], ['problem', 'პრობლემები'], ['q', 'კითხვები'], ['market', 'ნივთები']];
 const BOARD_LABEL = { team: 'ვეძებ გუნდს', problem: 'უნივერსიტეტის პრობლემა', q: 'კითხვა', market: 'ნივთი' };
-const PROBLEM_CATS = ['ინფრასტრუქტურა', 'სწავლება', 'კვება', 'ადმინისტრაცია', 'ციფრული სერვისები'];
-const ESCALATE = 50;
 const timeAgo = ts => { const m = Math.round((Date.now() - ts) / 6e4); return m < 1 ? 'ახლახან' : m < 60 ? `${m} წთ` : m < 1440 ? `${Math.round(m / 60)} სთ` : fmtDate(ts); };
 const isMine = p => p.author === myHandle();
-const problemStatus = p => p.official ? '<span class="pill ok">უნივერსიტეტმა უპასუხა</span>' : p.likes >= ESCALATE ? '<span class="pill blue">გადაეგზავნა ადმინისტრაციას</span>' : `<span class="pill">${ESCALATE - p.likes} ხმა ადმინისტრაციამდე</span>`;
 function postActions(p) {
   return `<div class="post-actions"><button class="pa${p.liked ? ' on' : ''}" data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${p.board === 'problem' ? IC.up : IC.heart}<span>${p.board === 'problem' ? `მეც, ${p.likes}` : p.likes}</span></button>
   <button class="pa" data-a="open" data-v="post" data-id="${p.id}">${IC.chat}<span>${p.replies.length}</span></button>
@@ -25,6 +22,7 @@ function vCommunity() {
   <button class="compose" data-a="open" data-v="postNew">${myAvatar('sm')}<span class="grow">რას ეძებ ან რა გაწუხებს?</span><span class="pill blue">დაწერე</span></button>
   <div class="chips-row">${BOARDS.map(([v, l]) => `<button class="chip${v === b ? ' on' : ''}" data-a="board" data-v="${v}">${l}</button>`).join('')}</div>
   <div class="sort-row"><button class="${sort === 'new' ? 'on' : ''}" data-a="blogSort" data-v="new">ახალი</button><button class="${sort === 'top' ? 'on' : ''}" data-a="blogSort" data-v="top">პოპულარული</button></div>
+  ${b === 'problem' ? problemStats() : ''}
   ${b === 'problem' ? `<div class="notice neutral">პრობლემა, რომელიც ${ESCALATE} ხმას მიიღებს, ავტომატურად გადაეგზავნება ადმინისტრაციას. პასუხი აქვე გამოჩნდება.</div>` : ''}
   <div class="stack">${list.map(postCard).join('') || '<div class="card empty">აქ ჯერ არაფერია. დაწერე პირველი.</div>'}</div>`;
 }
@@ -33,7 +31,7 @@ function vPost(id) {
   return backBar(BOARD_LABEL[p.board]) + `<article class="card post full"><div class="row"><span class="avatar">${esc(initials(p.author))}</span><span class="grow who"><b>${esc(p.author)} <span class="verified" title="ვერიფიცირებული სტუდენტი">${check()}</span></b><small>${esc(p.program)}</small><small>${esc(UNIS[p.uni])}</small></span></div>
   <h2>${esc(p.title)}</h2><p>${nl(p.text)}</p><small>${fmtDate(p.ts)}, ${fmtTime(p.ts)}${p.cat ? `, ${esc(p.cat)}` : ''}</small>
   ${p.roles ? `<div class="divider"><span class="grow"><b>გუნდს სჭირდება</b>${p.event ? `<small>${esc(p.event)}</small>` : ''}</span><div class="role-list">${p.roles.map((r, i) => `<div class="role-row"><span class="grow"><b>${esc(r.r)}</b><small>${r.taken ? 'შევსებულია' : 'თავისუფალია'}</small></span>${r.taken ? `<span class="ok-ic">${IC.check}</span>` : isMine(p) ? '' : `<button class="btn sm" data-a="joinRole" data-id="${p.id}" data-i="${i}">მინდა</button>`}</div>`).join('')}</div></div>` : ''}
-  ${p.board === 'problem' ? `<div class="divider row between"><span class="grow"><b>${p.likes} სტუდენტი</b><small>აწყდება ამავე პრობლემას</small></span>${problemStatus(p)}</div>` : ''}
+  ${p.board === 'problem' ? problemTrack(p) : ''}
   ${postActions(p)}</article>
   ${p.official ? `<div class="card official"><div class="row"><span class="mk" aria-hidden="true">კ</span><span class="grow"><b>${esc(p.official.from)}</b><small>ოფიციალური პასუხი, ${fmtDate(p.official.ts)}</small></span></div><p>${nl(p.official.text)}</p></div>` : ''}
   <h2>კომენტარები<span class="count ok">${p.replies.length}</span></h2>
@@ -69,7 +67,7 @@ Object.assign(A, {
   newKind: el => { ui.newKind = el.dataset.v; render(); },
   like: el => {
     const p = S.posts.find(x => x.id === el.dataset.id); p.liked = !p.liked; p.likes += p.liked ? 1 : -1;
-    if (p.board === 'problem' && p.liked && p.likes === ESCALATE) notify('შენი ხმით პრობლემა ადმინისტრაციას გადაეგზავნა', 'post', p.id);
+    if (p.board === 'problem' && p.liked) voteProblem(p);
     buzz(); save(); render();
   },
   likeReply: el => { const r = S.posts.find(x => x.id === el.dataset.id).replies[+el.dataset.i]; r.liked = !r.liked; r.likes = (r.likes || 0) + (r.liked ? 1 : -1); save(); render(); },
@@ -83,8 +81,8 @@ Object.assign(F, {
     const kind = f.dataset.kind, title = f.elements.title.value.trim(), text = f.elements.text.value.trim(); if (!title || !text) return;
     const p = { id: uid(), board: kind, title, text, author: myHandle(), uni: 'DU', program: `ინფორმატიკა, ${ME.year}`, ts: Date.now(), likes: 0, replies: [] };
     if (kind === 'team') { p.roles = f.elements.roles.value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 6).map(r => ({ r, taken: false })); p.event = f.elements.event.value.trim(); }
-    if (kind === 'problem') { p.cat = f.elements.cat.value; p.likes = 1; p.liked = true; }
+    if (kind === 'problem') { p.cat = f.elements.cat.value; p.likes = 1; p.liked = true; publishProblem(p); }
     S.posts.unshift(p); ui.board = kind; ui.newKind = null; save(); land('post', p.id); toast('გამოქვეყნდა');
-    later(5000, () => { if (kind === 'problem') p.likes += 23; p.replies.push({ author: 'ლევანი რ.', uni: 'DU', text: kind === 'team' ? 'მაინტერესებს, პირადში მოგწერე.' : kind === 'problem' ? 'მეც იგივე მაქვს, ყოველ დღე.' : 'კარგი კითხვაა, მეც მაინტერესებს.', ts: Date.now(), likes: 0 }); pushNotif(`ახალი კომენტარი: ${p.title}`, 'post', p.id); });
+    later(5000, () => { p.replies.push({ author: 'ლევანი რ.', uni: 'DU', text: kind === 'team' ? 'მაინტერესებს, პირადში მოგწერე.' : kind === 'problem' ? 'მეც იგივე მაქვს, ყოველ დღე.' : 'კარგი კითხვაა, მეც მაინტერესებს.', ts: Date.now(), likes: 0 }); pushNotif(`ახალი კომენტარი: ${p.title}`, 'post', p.id); });
   },
 });
