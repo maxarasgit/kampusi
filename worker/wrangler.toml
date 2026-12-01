@@ -12,3 +12,7 @@ GEMINI_MODEL = "gemini-flash-latest"
 name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
+
+# student ID photos, stored under their hash for 30 days; created on the first deploy
+[[kv_namespaces]]
+binding = "PHOTOS"

@@ -40,6 +40,7 @@ main{max-width:480px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top))
   <div class="brand"><span class="mk" aria-hidden="true">კ</span>კამპუსი</div>
   <section id="out" class="status wait" aria-live="polite"><div class="ic"></div><h1>მოწმდება</h1><p>სტუდენტის ბარათის ციფრული ხელმოწერა მოწმდება ამ ტელეფონზე.</p></section>
 </main>
+<script src="js/ai.js"></script>
 <script src="js/idcheck.js"></script>
 <script>
 const UNI = 'ჰორიზონტის უნივერსიტეტი';
@@ -52,16 +53,17 @@ function status(kind, title, text) { out.className = `status ${kind}`; out.inner
 async function check() {
   const token = decodeURIComponent(location.hash.slice(1));
   if (!token) return status('warn', 'ბარათი არ არის', 'დაასკანერე QR-კოდი სტუდენტის ბარათიდან, აპში.');
-  const { state, c, age, ph } = await ID_CHECK.check(token, FRESH);
+  const { state, c, age, h } = await ID_CHECK.check(token, FRESH);
   if (state === 'nocrypto') return status('warn', 'შემოწმება ვერ მოხერხდა', 'ეს ბრაუზერი ციფრულ ხელმოწერას ვერ ამოწმებს.');
   if (state === 'fake') return status('bad', 'ბარათი ნამდვილი არ არის', 'ციფრული ხელმოწერა არ ემთხვევა მონაცემებს. ბარათი შეცვლილია ან ყალბია.');
   if (state === 'old') return status('warn', 'კოდი ძველია', `ეს QR-კოდი ${Math.round(age / 60)} წუთის წინ შეიქმნა. სთხოვე სტუდენტს, აჩვენოს ახალი: აპში კოდი ყოველ 30 წამში იცვლება.`);
-  const photo = ph ? ID_CHECK.photo(ph) : '';
+  const pic = h ? await ID_CHECK.photo(h) : { state: 'none' };
+  if (pic.state === 'fake') return status('bad', 'ბარათი ნამდვილი არ არის', 'ფოტო არ ემთხვევა ხელმოწერილ მონაცემებს. ბარათი შეცვლილია ან ყალბია.');
   status('ok', 'სტუდენტი ვერიფიცირებულია', 'ჰორიზონტის უნივერსიტეტის აქტიური სტუდენტი.');
   const rows = [['სტუდენტის ID', c.s], ['პროგრამა', c.p], ['კურსი', c.y], ['GPA', c.g], ['ელფოსტა', c.e]].filter(r => r[1]);
-  out.insertAdjacentHTML('afterend', `<div class="idc"><div class="top"><span class="uni">${esc(UNI)}</span><span class="chip">აქტიური</span></div><div class="who">${photo ? `<img class="ph" src="${photo}" alt="">` : `<span class="ph">${esc(initials(c.n))}</span>`}<span><span class="nm">${esc(c.n)}</span>${c.p ? `<small>${esc(c.p)}</small>` : ''}${c.y ? `<small>${esc(c.y)}</small>` : ''}</span></div></div>
+  out.insertAdjacentHTML('afterend', `<div class="idc"><div class="top"><span class="uni">${esc(UNI)}</span><span class="chip">აქტიური</span></div><div class="who">${pic.url ? `<img class="ph" src="${pic.url}" alt="">` : `<span class="ph">${esc(initials(c.n))}</span>`}<span><span class="nm">${esc(c.n)}</span>${c.p ? `<small>${esc(c.p)}</small>` : ''}${c.y ? `<small>${esc(c.y)}</small>` : ''}</span></div></div>
   ${rows.length ? `<dl class="card">${rows.map(([k, v]) => `<div class="row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
-  <div class="sig">${ICON.lock}<span>ციფრული ხელმოწერა: ${esc(UNI)}. სტუდენტმა თავად აირჩია, რა ჩანდეს ამ გვერდზე.</span></div><p class="age">კოდი შეიქმნა ${Math.max(0, age)} წამის წინ</p>`);
+  <div class="sig">${ICON.lock}<span>ციფრული ხელმოწერა: ${esc(UNI)}. სტუდენტმა თავად აირჩია, რა ჩანდეს ამ გვერდზე.</span></div>${pic.state === 'missing' ? '<p class="note">ფოტო ახლა ვერ ჩაიტვირთა, ბარათი კი ნამდვილია.</p>' : ''}<p class="age">კოდი შეიქმნა ${Math.max(0, age)} წამის წინ</p>`);
 }
 check();
 addEventListener('hashchange', () => location.reload());

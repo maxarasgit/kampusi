@@ -8,7 +8,7 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
 - `verify.html` is the public certificate check, opened from the certificate QR.
 - `id.html` is the public student ID check, opened from the profile QR.
 - `gate.html` is the entrance scanner for a phone, tablet or laptop at a gate.
-- `js/idcheck.js` holds the student ID token check (`ID_CHECK`) shared by `id.html` and `gate.html`. It is not part of the app's script stack.
+- `js/idcheck.js` holds the student ID token check (`ID_CHECK`) shared by `id.html` and `gate.html`. It is not part of the app's script stack and loads after `js/ai.js`, for `RELAY`. The signed ID token carries only the photo hash `h`; the photo is a small JPEG kept by the relay in KV and checked against `h` by `ID_CHECK.photo()`.
 - `lecturer.html` is the lecturer's attendance screen for a laptop or projector. Its QR changes every 10 seconds.
 - `vendor/` holds the bundled libraries: qrcode, jsQR and jspdf. Load anything not needed at startup with `loadLib()`.
 

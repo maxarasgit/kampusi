@@ -1,11 +1,14 @@
 /* Kampusi relay: forwards AI prompts to Gemini on the free tier and signs certificates, student IDs and attendance codes.
-   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL. Binding: LIMITER. */
+   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL. Bindings: LIMITER, PHOTOS (KV). */
 
-const MAX_BODY = 12000; // characters in one request
+const MAX_BODY = 20000; // characters in one request
 const MAX_INPUT = 9000; // characters of feature input sent to the model
 const BATCH = 600; // seconds of codes signed ahead, so the QR keeps changing offline
 const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attendance code
 const CERT_DAYS = 90;
+const MAX_PHOTO = 12000; // bytes of one student ID photo
+const PHOTO_DAYS = 30; // a photo is forgotten this long after it was stored
+const PHOTO_PATH = /^\/photo\/([\w-]{16})$/;
 
 /* the one student of the pitch. A real deployment reads this from the university's records after the student signs in. */
 const STUDENT = { n: 'ნინო ბერიძე', s: 'HZ-2023-0417', p: 'კომპიუტერული მეცნიერება', y: 'III კურსი' };
@@ -30,6 +33,9 @@ const FEATURES = {
 };
 
 const b64u = bytes => { let s = ''; new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+/* a photo is named by the first 96 bits of its SHA-256 hash: the signed ID carries the name, so the picture cannot be swapped */
+const b64uDecode = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const photoName = async bytes => b64u((await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12));
 const keys = {};
 const signer = (env, name) => keys[name] ||= crypto.subtle.importKey('jwk', JSON.parse(env[name]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
 async function sign(key, obj) {
@@ -46,15 +52,28 @@ async function batch(key, step, make) {
 class Refusal extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const need = (ok, msg) => { if (!ok) throw new Refusal(400, msg); };
 
+/* the photo the student shows, stored once under its hash; returns the hash, or '' when none is sent */
+async function storePhoto(img, env) {
+  if (img === undefined) return '';
+  need(typeof img === 'string' && /^[\w-]+$/.test(img) && img.length <= MAX_PHOTO * 4 / 3 + 4, 'photo');
+  let bytes;
+  try { bytes = b64uDecode(img); } catch { throw new Refusal(400, 'photo'); }
+  need(bytes.length <= MAX_PHOTO && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff, 'photo');
+  const name = await photoName(bytes);
+  /* a hit costs a read, not a write: the free plan allows far fewer writes */
+  if (await env.PHOTOS.get(name, 'stream') === null) await env.PHOTOS.put(name, bytes, { expirationTtl: PHOTO_DAYS * 86400 });
+  return name;
+}
+
 const ROUTES = {
   /* student ID: identity comes from the record here; the student only chooses what to show */
   '/sign/id': async (b, env) => {
     need(b.gpa === undefined || /^[0-4]\.\d\d$/.test(b.gpa), 'gpa');
     need(b.email === undefined || (typeof b.email === 'string' && b.email.length <= 80 && /^[^\s@]+@[^\s@]+$/.test(b.email)), 'email');
-    need(b.h === undefined || /^[\w-]{16}$/.test(b.h), 'photo hash');
+    const h = await storePhoto(b.img, env);
     const base = { k: 'i', n: STUDENT.n };
     if (b.id) base.s = STUDENT.s; if (b.program) base.p = STUDENT.p; if (b.year) base.y = STUDENT.y;
-    if (b.gpa) base.g = b.gpa; if (b.email) base.e = b.email; if (b.h) base.h = b.h;
+    if (b.gpa) base.g = b.gpa; if (b.email) base.e = b.email; if (h) base.h = h;
     return batch(await signer(env, 'UNI_KEY'), ID_STEP, w => ({ ...base, d: w * ID_STEP }));
   },
   /* certificate: signed once, on issue, valid for CERT_DAYS */
@@ -100,16 +119,24 @@ function sseText() {
   });
 }
 
+/* a stored photo, for id.html and gate.html: the name is the hash, and the page checks it again */
+async function photo(name, env, cors) {
+  const bytes = await env.PHOTOS.get(name, 'arrayBuffer');
+  if (!bytes) return new Response('not found', { status: 404, headers: cors });
+  return new Response(bytes, { headers: { ...cors, 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400, immutable' } });
+}
+
 export default {
   async fetch(req, env) {
     const origin = req.headers.get('origin');
     if (origin !== env.ORIGIN) return new Response('forbidden', { status: 403 });
     const cors = { 'access-control-allow-origin': env.ORIGIN, vary: 'origin' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
-    const route = ROUTES[new URL(req.url).pathname];
-    if (req.method !== 'POST' || !route) return new Response('not found', { status: 404, headers: cors });
+    const { pathname } = new URL(req.url), name = req.method === 'GET' && pathname.match(PHOTO_PATH)?.[1], route = ROUTES[pathname];
+    if (!name && (req.method !== 'POST' || !route)) return new Response('not found', { status: 404, headers: cors });
     const ip = req.headers.get('cf-connecting-ip') || 'unknown';
     if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) return new Response('slow down', { status: 429, headers: cors });
+    if (name) return photo(name, env, cors);
     try {
       const text = await req.text();
       if (text.length > MAX_BODY) throw new Refusal(413, 'body too long');
