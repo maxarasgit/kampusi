@@ -9,8 +9,9 @@ const CERT_DAYS = 90;
 const MAX_PHOTO = 12000; // bytes of one student ID photo
 const PHOTO_DAYS = 30; // a photo is forgotten this long after it was stored
 const QUOTA_TZ = 'America/Los_Angeles'; // Gemini's free quota resets at midnight Pacific
-const ATTEMPT_WAIT = 3500; // milliseconds one model may take to start answering
-const DEADLINE = 7500; // milliseconds from the request to the last try: the app gives up after 8 seconds
+/* time budgets in milliseconds: total for the whole request, first for one model to give its first words. The app waits a little longer (js/ai.js). */
+const QUICK = { total: 7500, first: 3500 }, LONG = { total: 25000, first: 10000 };
+const LONG_FEATURES = new Set(['copilot', 'abroadLetter', 'jobLetter', 'interviewReview', 'recoLetter']); // the long generations; every other feature is quick
 const BUSY_PAUSE = 60000; // milliseconds a model that hit a per-minute limit is skipped
 const ANSWER_TTL = 86400; // seconds an AI answer stays cached
 const MODELS_TTL = 86400, MODELS_RETRY = 3600; // seconds the model list from Google is kept, or the wait after it could not be read
@@ -130,11 +131,11 @@ const ROUTES = {
     need(Object.hasOwn(FEATURES, b.feature), 'feature');
     need(typeof b.input === 'string' && b.input.trim().length > 0, 'input');
     if (b.input.length > MAX_INPUT) throw new Refusal(413, 'input too long');
-    const key = `ai:${await sha256(`${b.feature}\n${b.input}`)}`, hit = await env.STATE.get(key, 'json');
+    const began = Date.now(), key = `ai:${await sha256(`${b.feature}\n${b.input}`)}`, hit = await env.STATE.get(key, 'json');
     const answer = (stream, cache, model) => new Response(stream.pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'access-control-expose-headers': 'x-cache, x-model', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-cache': cache, 'x-model': model } });
-    if (hit) return answer(replay(hit.text), 'hit', hit.model);
-    const { up, model } = await gemini(env, ctx, FEATURES[b.feature], b.input);
-    return answer(up.body.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(remember(env, ctx, key, model)), 'miss', model);
+    if (hit) { logTry(b.feature, hit.model, 200, began, 'hit'); return answer(replay(hit.text), 'hit', hit.model); }
+    const { stream, model } = await gemini(env, ctx, b.feature, b.input);
+    return answer(stream.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(remember(env, ctx, key, model)), 'miss', model);
   },
 };
 
@@ -187,29 +188,56 @@ async function modelStatus(env, ctx) {
   return { day: quotaDay(), models: (await chain(env, ctx)).map(model => ({ model, extra: !main.has(model), state: unavailable(spent[model]) ? spent[model].state : 'ready' })) };
 }
 
-/* One streaming request to Gemini, by the first model that answers: a 429 marks the model unavailable for a minute or the day, a 404 for the day,
-   any other failure or a slow start moves on to the next one. Gemma takes no system instruction, so it comes first in the user's text. */
-async function gemini(env, ctx, system, input) {
+/* Thinking is switched off (2.5) or to its minimum (3): a thinking model spends seconds before its first word. Other models get no setting, as Gemma and older Gemini reject it. */
+const thinking = model => /^gemini-3/.test(model) ? { thinkingLevel: 'minimal' } : /^gemini-2\.5/.test(model) ? { thinkingBudget: 0 } : null;
+/* one line per model attempt for wrangler tail */
+const logTry = (feature, model, status, since, cache = 'miss', mark = '') => console.log(`ai feature=${feature} model=${model} status=${status} ms=${Date.now() - since} cache=${cache}${mark ? ` mark=${mark}` : ''}`);
+
+/* One streaming request to Gemini, by the first model that gives its first words in time. The feature sets the time budgets.
+   A 429 marks the model unavailable for a minute or the day, a 404 for the day; any other failure, an empty answer or a slow start moves on to the next one.
+   Gemma takes no system instruction, so it comes first in the user's text. */
+async function gemini(env, ctx, feature, input) {
+  const { total, first } = LONG_FEATURES.has(feature) ? LONG : QUICK, system = FEATURES[feature];
   const spent = await spentToday(env), started = Date.now();
   let failed = 429;
   for (const model of await chain(env, ctx)) {
-    const left = DEADLINE - (Date.now() - started);
+    const left = total - (Date.now() - started);
     if (unavailable(spent[model])) continue;
     if (left < 500) break;
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), Math.min(left, ATTEMPT_WAIT));
-    const user = { role: 'user', parts: [{ text: model.startsWith('gemma') ? `${system}\n\n${input}` : input }] };
-    let up;
+    const gemma = model.startsWith('gemma'), think = thinking(model), began = Date.now();
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), Math.min(left, first));
+    let up, reader, head;
     try {
       up = await fetch(`${GEMINI}/${model}:streamGenerateContent?alt=sse`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, signal: stop.signal,
-        body: JSON.stringify({ ...(model.startsWith('gemma') ? {} : { system_instruction: { parts: [{ text: system }] } }), contents: [user], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }),
+        body: JSON.stringify({
+          ...(gemma ? {} : { system_instruction: { parts: [{ text: system }] } }),
+          contents: [{ role: 'user', parts: [{ text: gemma ? `${system}\n\n${input}` : input }] }],
+          generationConfig: { maxOutputTokens: 2048, temperature: 0.6, ...(think && { thinkingConfig: think }) },
+        }),
       });
-    } catch { failed = 504; continue; } finally { clearTimeout(timer); }
-    if (up.ok && up.body) return { up, model };
-    if (up.status === 429 || up.status === 404) {
-      spent[model] = up.status === 429 ? await limitMark(up) : { state: 'missing' };
+      if (up.ok && up.body) { reader = up.body.getReader(); head = await reader.read(); } // the first words, inside the same wait
+    } catch { up = null; } finally { clearTimeout(timer); }
+    const status = head ? (head.done ? 'empty' : 200) : up ? up.status : stop.signal.aborted ? 'timeout' : 'error';
+    if (status === 200) {
+      logTry(feature, model, status, began);
+      const stream = new ReadableStream({
+        start: c => c.enqueue(head.value),
+        pull: async c => { const r = await reader.read(); if (r.done) c.close(); else c.enqueue(r.value); },
+        cancel: why => reader.cancel(why),
+      });
+      return { stream, model };
+    }
+    let mark = '';
+    if (status === 429 || status === 404) {
+      spent[model] = status === 429 ? await limitMark(up) : { state: 'missing' };
+      mark = spent[model].state;
       ctx.waitUntil(markSpent(env, model, spent[model]));
-    } else { await up.body?.cancel(); failed = up.status; }
+    } else {
+      if (up && !reader) await up.body?.cancel();
+      failed = Number.isInteger(status) ? status : 504;
+    }
+    logTry(feature, model, status, began, 'miss', mark);
   }
   throw new Refusal(failed === 429 ? 429 : 502, `gemini ${failed}`);
 }

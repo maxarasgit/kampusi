@@ -2,6 +2,9 @@
 /* the Worker's address after `wrangler deploy` (see worker/README.md); empty keeps every feature on its local path */
 const RELAY = 'https://kampusi-relay.kampusi.workers.dev';
 const RELAY_WAIT = 8000; // a silent relay for this long counts as down
+/* the long generations: the relay gives each up to 25 seconds across its models, so the app waits a little longer. Keep in step with LONG_FEATURES in worker/src/index.js. */
+const RELAY_WAIT_LONG = 28000;
+const AI_LONG = new Set(['copilot', 'abroadLetter', 'jobLetter', 'interviewReview', 'recoLetter']);
 /* model text uses the app's punctuation: no em dashes */
 const tidy = t => t.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-დან $2-მდე').replace(/\s+[–—-]\s+|\s*[–—]\s*/g, ', ').replace(/,\s*([.,])/g, '$1');
 
@@ -9,8 +12,9 @@ const tidy = t => t.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-დან $2-მდ�
 async function relay(path, body, onChunk, onHead) {
   if (!RELAY || typeof fetch !== 'function') throw new Error('relay off');
   const stop = new AbortController();
+  const limit = path === '/ai' && AI_LONG.has(body.feature) ? RELAY_WAIT_LONG : RELAY_WAIT;
   let timer;
-  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), RELAY_WAIT); };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), limit); };
   wait();
   try {
     /* plain text skips the CORS preflight, one round trip less */
