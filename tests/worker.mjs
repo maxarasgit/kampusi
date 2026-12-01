@@ -71,6 +71,14 @@ check('AI streams Gemini text with the fixed system prompt and the secret key', 
   assert.match(seen.body.system_instruction.parts[0].text, /რეპეტიტორი/);
   assert.equal(seen.body.contents[0].parts[0].text, 'კითხვა');
 });
+check('assistant has its own fixed Georgian system prompt, and the question goes to Gemini as sent', async () => {
+  const input = 'მონაცემები: ...\nსტუდენტის კითხვა: რა დროა?';
+  const r = await call('/ai', { feature: 'assistant', input });
+  assert.equal(r.status, 200); await r.text();
+  assert.match(seen.body.system_instruction.parts[0].text, /ასისტენტი/);
+  assert.match(seen.body.system_instruction.parts[0].text, /ტირე/);
+  assert.equal(seen.body.contents[0].parts[0].text, input);
+});
 check('Gemini rate limit passes through as 429, other failures as 502', async () => {
   gemini = { status: 429 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 429);
   gemini = { status: 500 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 502);

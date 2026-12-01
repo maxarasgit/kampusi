@@ -54,7 +54,7 @@ const FAQ = [
 ];
 function vHelp() {
   return backBar('დახმარება') + `<div class="list">${FAQ.map(([q, a]) => `<details class="item topic"><summary><span class="t">${esc(q)}</span></summary><p>${esc(a)}</p></details>`).join('')}</div>
-  <h2>ვერ იპოვე პასუხი?</h2>${group([cell('ai', IC.ai, 'AI ასისტენტი', 'პასუხობს დებულების მიხედვით, 24 საათი'), cell('chat', IC.chat, 'პირადი მენეჯერი', MANAGER.name)])}
+  <h2>ვერ იპოვე პასუხი?</h2>${group([cell('ai', IC.ai, 'AI ასისტენტი', 'პასუხობს შენს მონაცემებსა და დებულებაზე, 24 საათი'), cell('chat', IC.chat, 'პირადი მენეჯერი', MANAGER.name)])}
   <h2>პრობლემის შეტყობინება</h2><form class="card" data-f="feedback"><label for="fb">რა მოხდა?</label><textarea id="fb" name="text" required placeholder="აღწერე, რა გააკეთე და რა მოხდა"></textarea><button class="btn block">გაგზავნა</button></form>`;
 }
 function vAbout() {

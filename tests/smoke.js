@@ -113,6 +113,21 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   await say('დამარეგისტრირე კონფერენციაზე'); click('[data-a=aiDo][data-v="1"]'); await wait(1200); console.log('ai ticket', S().tickets.length);
   await say('ხვალ რა ლექციები მაქვს?'); console.log('ai schedule', doc.querySelectorAll('.ai-row').length > 0);
   await say('რამდენი გაცდენა მაქვს?'); await say('როგორ ავიღო აკადემიური შვებულება?'); console.log('ai msgs', S().ai.length);
+  // AI assistant through the relay: the data snapshot goes out, the reply streams in, a dropped relay falls back to the local answer
+  const sent = []; let relayDown = false;
+  window.TextDecoder = TextDecoder;
+  window.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    if (relayDown) throw new Error('offline');
+    const chunks = ['ხვალ ორი ლექცია გაქვს – ', 'ბაზები და ვებ.'].map(c => new TextEncoder().encode(c));
+    return { ok: true, body: { getReader: () => ({ read: async () => chunks.length ? { done: false, value: chunks.shift() } : { done: true } }) } };
+  };
+  await say('რა მირჩევ ვარჯიშისთვის?');
+  const asked = sent.at(-1), reply = S().ai.at(-1);
+  console.log('ai relay', asked.feature === 'assistant', /ცხრილი: .*ორშაბათი/.test(asked.input) && /ნიშნები: /.test(asked.input) && /გადასახდელი: /.test(asked.input) && /მუხლი 12/.test(asked.input), reply.text === 'ხვალ ორი ლექცია გაქვს, ბაზები და ვებ.');
+  await say('ცნობა ბანკისთვის'); console.log('ai action stays local', sent.length === 1, S().ai.at(-1).card?.state === 'pending');
+  relayDown = true; await say('რა დროა?'); console.log('ai fallback', sent.length === 2, !S().ai.at(-1).text.includes('ორი ლექცია'), doc.querySelector('.ai-thinking') === null);
+  delete window.fetch;
   // calendar views
   home(); open('calendar'); click('[data-a=seg][data-v=month]'); click('[data-a=calPick]'); click('[data-a=seg][data-v=day]'); click('[data-a=calNav][data-v="1"]'); click('[data-a=gsync]');
   // wallet share

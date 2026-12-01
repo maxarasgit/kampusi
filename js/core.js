@@ -228,7 +228,7 @@ const TABS = {};
 function navTitle(top) {
   if (!top) return '';
   if (top.v === 'chat') return `<span class="nav-who"><span class="avatar on sm">${esc(initials(MANAGER.name))}</span><span><b>${esc(MANAGER.name)}</b><small>მენეჯერი, ონლაინ</small></span></span>`;
-  if (top.v === 'ai') return `<span class="nav-who"><span class="avatar sm ai">${IC.ai}</span><span><b>AI ასისტენტი</b><small>დებულების მიხედვით</small></span></span>`;
+  if (top.v === 'ai') return `<span class="nav-who"><span class="avatar sm ai">${IC.ai}</span><span><b>AI ასისტენტი</b><small>შენი მონაცემებით და დებულებით</small></span></span>`;
   if (top.v === 'dm') { const d = S.dms.find(x => x.id === top.id); return d ? `<span class="nav-who"><span class="avatar sm">${esc(initials(d.who))}</span><span><b>${esc(d.who)}</b><small>${esc(UNIS[d.uni])}, ვერიფიცირებული</small></span></span>` : ''; }
   if (top.v === 'group') return `<span class="nav-who"><span><b>${esc(COURSES[top.id]?.name || '')}</b><small>საგნის ჩატი</small></span></span>`;
   if (top.v === 'interview' && S.interview) { const j = JOBS.find(x => x.id === S.interview.job); return `<span class="nav-who"><span><b>გასაუბრება</b><small>${esc(j.title)}</small></span></span>`; }
