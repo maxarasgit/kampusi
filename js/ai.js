@@ -5,8 +5,8 @@ const RELAY_WAIT = 8000; // a silent relay for this long counts as down
 /* model text uses the app's punctuation: no em dashes */
 const tidy = t => t.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-დან $2-მდე').replace(/\s+[–—-]\s+|\s*[–—]\s*/g, ', ').replace(/,\s*([.,])/g, '$1');
 
-/* JSON in; JSON out, or the streamed text when onChunk is given. Throws when offline, slow, limited or refused. */
-async function relay(path, body, onChunk) {
+/* JSON in; JSON out, or the streamed text when onChunk is given. onHead receives the response headers first. Throws when offline, slow, limited or refused. */
+async function relay(path, body, onChunk, onHead) {
   if (!RELAY || typeof fetch !== 'function') throw new Error('relay off');
   const stop = new AbortController();
   let timer;
@@ -16,6 +16,7 @@ async function relay(path, body, onChunk) {
     /* plain text skips the CORS preflight, one round trip less */
     const res = await fetch(RELAY + path, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body), signal: stop.signal });
     if (!res.ok) throw new Error(`relay ${res.status}`);
+    onHead?.(res.headers);
     if (!onChunk) return await res.json();
     const reader = res.body.getReader(), dec = new TextDecoder();
     let text = '';

@@ -4,10 +4,9 @@ compatibility_date = "2025-09-01"
 
 [vars]
 ORIGIN = "https://maxarasgit.github.io"
-# any Gemini Flash model on the free tier; the alias follows Google's newest Flash
-GEMINI_MODEL = "gemini-flash-latest"
-# tried once when the main model stays busy (429, 500 or 503) after a retry
-GEMINI_FALLBACK_MODEL = "gemini-flash-lite-latest"
+# free Gemini and Gemma models in the order the relay tries them. A model that answers 429 is skipped until midnight Pacific;
+# on 500, 503 or a slow start the next one is tried. Once a day the relay also adds every other free text model Google lists.
+GEMINI_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-3-flash-preview,gemini-2.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite,gemma-4-31b-it,gemma-4-26b-a4b-it"
 
 # per-IP limit: 30 requests a minute
 [[ratelimits]]
@@ -18,3 +17,7 @@ simple = { limit = 30, period = 60 }
 # student ID photos, stored under their hash for 30 days; created on the first deploy
 [[kv_namespaces]]
 binding = "PHOTOS"
+
+# AI answers kept for a day, models used up today and the daily model list; created on the first deploy
+[[kv_namespaces]]
+binding = "STATE"

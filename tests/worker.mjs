@@ -15,21 +15,37 @@ const PHOTOS = {
   get: async (k, type) => kv.has(k) ? (type === 'stream' ? new Blob([kv.get(k)]).stream() : kv.get(k).slice().buffer) : null,
   put: async (k, v, o) => { kv.set(k, new Uint8Array(v)); writes.push({ k, ttl: o.expirationTtl }); },
 };
-const env = { ORIGIN, PHOTOS, GEMINI_MODEL: 'flash-test', GEMINI_FALLBACK_MODEL: 'lite-test', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
+/* in-memory KV for answers, used-up models and the model list, and the Worker's waitUntil */
+const state = new Map(), stateWrites = [], pending = [];
+const STATE = {
+  get: async (k, type) => state.has(k) ? (type === 'json' ? JSON.parse(state.get(k)) : state.get(k)) : null,
+  put: async (k, v, o) => { state.set(k, v); stateWrites.push({ k, ttl: o.expirationTtl }); },
+};
+const ctx = { waitUntil: p => { pending.push(p); } };
+const settle = async () => { while (pending.length) await pending.shift(); };
+const env = { ORIGIN, PHOTOS, STATE, GEMINI_MODELS: 'flash-a, flash-b,gemma-c', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
 
-/* fake Gemini: one event split across two network chunks, then a second event */
-let gemini = { status: 200 }, seen, tried = [];
+/* fake Gemini: one event split across two network chunks, then a second event. gemini maps a model to the status it answers
+   ('hang' never answers); text replaces the answer. The model list comes in two pages. */
+let gemini = {}, text = '', seen, tried = [];
+const listPages = [
+  { models: [{ name: 'models/flash-a', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-9-flash-extra', supportedGenerationMethods: ['generateContent', 'countTokens'] }, { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }, { name: 'models/gemini-9-pro', supportedGenerationMethods: ['generateContent'] }], nextPageToken: 'p2' },
+  { models: ['gemini-9-flash-image', 'gemini-9-flash-live', 'gemini-robotics-er-9', 'gemini-9-flash-tts', 'gemini-9-native-audio', 'gemini-9-computer-use', 'gemma-9-it'].map(n => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) },
+];
+let listCalls = 0;
 globalThis.fetch = async (url, init) => {
+  if (url.includes('?pageSize')) { if (!url.includes('pageToken')) listCalls++; return Response.json(listPages[url.includes('pageToken=p2') ? 1 : 0]); }
+  const model = url.match(/models\/([\w.-]+):/)[1], status = gemini[model] ?? 200;
   seen = { url, headers: init.headers, body: JSON.parse(init.body) };
-  tried.push(url.match(/models\/([\w-]+):/)[1]);
-  const status = gemini.sequence ? gemini.sequence.shift() : gemini.status;
+  tried.push(model);
+  if (status === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
   if (status !== 200) return new Response('no', { status });
-  const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\r\n`;
-  const first = ev('გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev('ნინო.')];
+  const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\n`;
+  const first = ev(text || 'გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev(text ? '' : 'ნინო.')];
   return new Response(new ReadableStream({ start(c) { parts.forEach(p => c.enqueue(new TextEncoder().encode(p))); c.close(); } }));
 };
 
-const call = (path, body, { origin = ORIGIN, method = 'POST' } = {}) => worker.fetch(new Request(`https://relay.test${path}`, { method, headers: origin ? { origin } : {}, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }), env);
+const call = (path, body, { origin = ORIGIN, method = 'POST' } = {}) => worker.fetch(new Request(`https://relay.test${path}`, { method, headers: origin ? { origin } : {}, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }), env, ctx);
 const b64u = bytes => { let s = ''; new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const jpeg = n => Uint8Array.from({ length: n }, (_, i) => i < 3 ? [0xff, 0xd8, 0xff][i] : i % 251);
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -68,7 +84,7 @@ check('AI streams Gemini text with the fixed system prompt and the secret key', 
   const r = await call('/ai', { feature: 'tutor', input: 'კითხვა' });
   assert.equal(r.status, 200); assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN);
   assert.equal(await r.text(), 'გამარჯობა, ნინო.');
-  assert.match(seen.url, /models\/flash-test:streamGenerateContent\?alt=sse$/);
+  assert.match(seen.url, /models\/flash-a:streamGenerateContent\?alt=sse$/);
   assert.equal(seen.headers['x-goog-api-key'], 'key-test');
   assert.match(seen.body.system_instruction.parts[0].text, /რეპეტიტორი/);
   assert.equal(seen.body.contents[0].parts[0].text, 'კითხვა');
@@ -81,18 +97,94 @@ check('assistant has its own fixed Georgian system prompt, and the question goes
   assert.match(seen.body.system_instruction.parts[0].text, /ტირე/);
   assert.equal(seen.body.contents[0].parts[0].text, input);
 });
-check('Gemini rate limit passes through as 429, other failures as 502', async () => {
-  gemini = { status: 429 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 429);
-  gemini = { status: 500 }; assert.equal((await call('/ai', { feature: 'assistant', input: 'x' })).status, 502);
-  gemini = { status: 200 };
+const ask = async (input = 'კითხვა', feature = 'tutor') => { tried = []; const r = await call('/ai', { feature, input }); const out = [r.status, tried.join(' '), await r.text()]; await settle(); return out; };
+const spentKeys = () => [...state.keys()].filter(k => k.startsWith('spent:'));
+check('a model that answers 500 or 503 hands over to the next one, and is not marked', async () => {
+  gemini = { 'flash-a': 500, 'flash-b': 503 };
+  assert.deepEqual(await ask(), [200, 'flash-a flash-b gemma-c', 'გამარჯობა, ნინო.']);
+  assert.deepEqual(spentKeys(), []);
+  assert.deepEqual(await ask('ახალი კითხვა'), [200, 'flash-a flash-b gemma-c', 'გამარჯობა, ნინო.']);
 });
-check('a busy Gemini is retried once, then the fallback model answers, still streaming', async () => {
-  const ask = async sequence => { gemini = { sequence }; tried = []; const r = await call('/ai', { feature: 'tutor', input: 'x' }); return [r.status, tried.join(' '), await r.text()]; };
-  assert.deepEqual(await ask([503, 200]), [200, 'flash-test flash-test', 'გამარჯობა, ნინო.']);
-  assert.deepEqual(await ask([503, 429, 200]), [200, 'flash-test flash-test lite-test', 'გამარჯობა, ნინო.']);
-  assert.deepEqual(await ask([500, 500, 503]), [502, 'flash-test flash-test lite-test', 'gemini 503']);
-  assert.deepEqual(await ask([400]), [502, 'flash-test', 'gemini 400']);
-  gemini = { status: 200 };
+check('a 429 marks the model used up for the Pacific day, and later requests skip it at once', async () => {
+  gemini = { 'flash-a': 429 };
+  assert.deepEqual(await ask('ერთი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+  assert.deepEqual(spentKeys(), [`spent:${day}`]);
+  assert.deepEqual(JSON.parse(state.get(`spent:${day}`)), { 'flash-a': 'quota' });
+  assert.deepEqual(await ask('ორი'), [200, 'flash-b', 'გამარჯობა, ნინო.']);
+  /* the next Pacific day starts with a clean slate */
+  state.set('spent:2000-01-01', state.get(`spent:${day}`)); state.delete(`spent:${day}`);
+  assert.deepEqual(await ask('სამი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+});
+check('a model Google does not know (404) is marked missing and skipped', async () => {
+  gemini = { 'flash-a': 404 };
+  await ask('ერთი'); assert.deepEqual(JSON.parse(state.get(spentKeys()[0])), { 'flash-a': 'missing' });
+  assert.deepEqual(await ask('ორი'), [200, 'flash-b', 'გამარჯობა, ნინო.']);
+});
+check('only when every model has failed does the relay refuse', async () => {
+  gemini = { 'flash-a': 503, 'flash-b': 500, 'gemma-c': 503 };
+  assert.deepEqual(await ask(), [502, 'flash-a flash-b gemma-c', 'gemini 503']);
+  gemini = { 'flash-a': 429, 'flash-b': 429, 'gemma-c': 429 };
+  assert.deepEqual(await ask('ორი'), [429, 'flash-a flash-b gemma-c', 'gemini 429']);
+  assert.deepEqual(await ask('სამი'), [429, '', 'gemini 429'], 'every model is used up: nothing is called');
+  assert.deepEqual([...state.keys()].filter(k => k.startsWith('ai:')), [], 'a failure is never cached');
+});
+check('a model that does not start answering in time is skipped, and not marked', async () => {
+  gemini = { 'flash-a': 'hang' };
+  const t = Date.now(), out = await ask();
+  assert.deepEqual(out, [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+  assert.ok(Date.now() - t < 5000 && spentKeys().length === 0);
+});
+check('Gemma takes the system prompt at the start of the user text, Gemini takes it as a system instruction', async () => {
+  gemini = { 'flash-a': 503, 'flash-b': 503 };
+  await ask('კითხვა');
+  assert.equal(seen.body.system_instruction, undefined);
+  assert.equal(seen.body.contents.length, 1);
+  assert.match(seen.body.contents[0].parts[0].text, /^შენ ხარ AI რეპეტიტორი[^]*\n\nკითხვა$/);
+  gemini = {}; await ask('სხვა');
+  assert.match(seen.body.system_instruction.parts[0].text, /რეპეტიტორი/);
+  assert.equal(seen.body.contents[0].parts[0].text, 'სხვა');
+});
+check('answers are cached for 24 hours and stream again from the cache with the same effect', async () => {
+  text = 'ახალი ცოდნა. '.repeat(40);
+  const first = await call('/ai', { feature: 'tutor', input: 'კეში' });
+  assert.equal(first.headers.get('x-cache'), 'miss'); assert.equal(first.headers.get('x-model'), 'flash-a');
+  assert.equal(first.headers.get('access-control-expose-headers'), 'x-cache, x-model');
+  const live = await first.text(); await settle();
+  assert.equal(live, text); assert.equal(stateWrites.filter(w => w.k.startsWith('ai:')).length, 1); assert.equal(stateWrites.find(w => w.k.startsWith('ai:')).ttl, 86400);
+  tried = []; text = 'other';
+  const again = await call('/ai', { feature: 'tutor', input: 'კეში' });
+  assert.equal(again.headers.get('x-cache'), 'hit'); assert.equal(again.headers.get('x-model'), 'flash-a');
+  const chunks = []; for await (const c of again.body) chunks.push(c);
+  assert.ok(chunks.length > 5, 'streams in steps'); assert.equal(new TextDecoder().decode(await new Blob(chunks).arrayBuffer()), live);
+  assert.deepEqual(tried, [], 'Gemini is not called');
+  assert.equal((await call('/ai', { feature: 'assistant', input: 'კეში' })).headers.get('x-cache'), 'miss', 'the feature is part of the key');
+  text = '';
+});
+check('model list: other free text models are added after the chain once Google lists them, once a day', async () => {
+  state.delete('models');
+  assert.deepEqual(await ask('ერთი'), [200, 'flash-a', 'გამარჯობა, ნინო.']); assert.equal(listCalls, 1);
+  assert.equal(stateWrites.find(w => w.k === 'models').ttl, 86400);
+  assert.deepEqual(JSON.parse(state.get('models')), ['flash-a', 'gemini-9-flash-extra', 'gemma-9-it']);
+  gemini = { 'flash-a': 503, 'flash-b': 503, 'gemma-c': 503, 'gemini-9-flash-extra': 503 };
+  assert.deepEqual(await ask('ორი'), [200, 'flash-a flash-b gemma-c gemini-9-flash-extra gemma-9-it', 'გამარჯობა, ნინო.']);
+  assert.equal(listCalls, 1);
+});
+check('model list that cannot be read is retried in an hour, and the chain still works', async () => {
+  state.delete('models');
+  const real = globalThis.fetch; globalThis.fetch = async (url, init) => url.includes('?pageSize') ? new Response('no', { status: 500 }) : real(url, init);
+  assert.deepEqual(await ask('ერთი'), [200, 'flash-a', 'გამარჯობა, ნინო.']);
+  assert.equal(stateWrites.find(w => w.k === 'models').ttl, 3600); assert.equal(state.get('models'), '[]');
+  globalThis.fetch = real;
+});
+check('GET /models shows the chain, the extra models and which are used up today, for ORIGIN only', async () => {
+  state.set('models', JSON.stringify(['flash-a', 'gemini-9-flash-extra', 'gemma-9-it']));
+  gemini = { 'flash-a': 429 }; await ask('ერთი'); await ask('ორი');
+  const r = await call('/models', null, { method: 'GET' }), j = await r.json();
+  assert.equal(r.status, 200); assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN); assert.match(j.day, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(j.models.map(m => [m.model, m.state, m.extra]), [['flash-a', 'quota', false], ['flash-b', 'ready', false], ['gemma-c', 'ready', false], ['gemini-9-flash-extra', 'ready', true], ['gemma-9-it', 'ready', true]]);
+  assert.equal((await call('/models', null, { method: 'GET', origin: 'https://evil.example' })).status, 403);
+  assert.equal((await call('/models', {})).status, 404);
 });
 check('student ID: 10 minutes of codes, identity from the relay, choices from the student', async () => {
   const r = await (await call('/sign/id', { id: true, program: false, year: true, gpa: '3.45', h: 'abcdefghijklmnop', n: 'სხვა სახელი', s: 'FAKE' })).json();
@@ -170,6 +262,7 @@ check('recommendation AI features have their own fixed system prompts', async ()
 
 let failed = 0;
 for (const [name, fn] of checks) {
+  state.clear(); state.set('models', '[]'); stateWrites.length = 0; gemini = {}; text = ''; tried = []; listCalls = 0;
   try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, '\n     ', e.message); }
 }
 console.log(failed ? `${failed} failed` : `all ${checks.length} passed`);

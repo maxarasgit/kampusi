@@ -64,13 +64,14 @@ const appLetterDraft = a => {
   const sk = skills().slice(0, 4).map(s => s.name).join(', '), act = appActivities();
   return `პატივცემულო კომისიავ,\n\nმე ვარ ${ME.name}, ${CONFIG.uniGen} ${ME.year.replace(/ი$/, 'ის')} სტუდენტი, პროგრამა „${ME.program.replace(/ \(.+\)/, '')}“. განაცხადს ვაგზავნი პროგრამაზე „${a.name}“, ${a.when}.\n\nჩემი GPA არის ${gpa().toFixed(2)}, დაგროვილი მაქვს ${credits()} ECTS კრედიტი. საუკეთესო შედეგები მაქვს საგნებში: ${appBest()}. უნივერსიტეტმა დამიდასტურა უნარები: ${sk}.\n\nინგლისურის ${appEnglish() || 'B2'} დონე მაძლევს საშუალებას, სწავლა მასპინძელ უნივერსიტეტში წარმატებით გავიარო.${act ? ` ჩართული ვარ აქტივობებში: ${act}.` : ''}\n\nეს სემესტრი საშუალებას მომცემს, ცოდნა საერთაშორისო გარემოში გავაღრმავო და დაბრუნების შემდეგ თანაკურსელებს გავუზიარო.\n\nპატივისცემით,\n${ME.name}`;
 };
+const appLetterInput = a => `პროგრამა: ${a.name}, ${a.host}, ${a.when}.\nსტუდენტი:\n${cvText()}\nინგლისური: ${appEnglish() || 'B2'}, ECTS: ${credits()}, საუკეთესო შედეგები: ${appBest()}`;
 async function appLetter(id) {
   if (ui.busy.appLetter) return;
   appCollect(id);
   const a = ABROAD.find(x => x.id === id), st = appSt(id), box = () => document.getElementById('ffLetter');
   ui.busy.appLetter = true; st.letter = ''; render();
   let updates = 0;
-  const text = await ai('abroadLetter', `პროგრამა: ${a.name}, ${a.host}, ${a.when}.\nსტუდენტი:\n${cvText()}\nინგლისური: ${appEnglish() || 'B2'}, ECTS: ${credits()}, საუკეთესო შედეგები: ${appBest()}`, () => appLetterDraft(a), t => { updates++; if (box()) box().value = t; });
+  const text = await ai('abroadLetter', appLetterInput(a), () => appLetterDraft(a), t => { updates++; if (box()) box().value = t; });
   if (updates <= 1 && box()) { box().value = ''; await new Promise(r => setTimeout(r, 500)); if (box()) await typeInto(box(), text); }
   st.letter = text; ui.busy.appLetter = false; save(); render();
 }
