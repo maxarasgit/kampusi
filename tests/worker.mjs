@@ -33,13 +33,16 @@ const listPages = [
   { models: ['gemini-9-flash-image', 'gemini-9-flash-live', 'gemini-robotics-er-9', 'gemini-9-flash-tts', 'gemini-9-native-audio', 'gemini-9-computer-use', 'gemma-9-it'].map(n => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) },
 ];
 let listCalls = 0;
+/* Gemini's 429 names the quota it hit */
+const limit = quotaId => ({ status: 429, body: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests', quotaId }] }] } } });
+const DAILY = limit('GenerateRequestsPerDayPerProjectPerModel-FreeTier'), MINUTE = limit('GenerateRequestsPerMinutePerProjectPerModel-FreeTier');
 globalThis.fetch = async (url, init) => {
   if (url.includes('?pageSize')) { if (!url.includes('pageToken')) listCalls++; return Response.json(listPages[url.includes('pageToken=p2') ? 1 : 0]); }
-  const model = url.match(/models\/([\w.-]+):/)[1], status = gemini[model] ?? 200;
+  const model = url.match(/models\/([\w.-]+):/)[1], answer = gemini[model] ?? 200, status = answer.status ?? answer;
   seen = { url, headers: init.headers, body: JSON.parse(init.body) };
   tried.push(model);
-  if (status === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
-  if (status !== 200) return new Response('no', { status });
+  if (answer === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  if (status !== 200) return new Response(answer.body ? JSON.stringify(answer.body) : 'no', { status });
   const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\n`;
   const first = ev(text || 'გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev(text ? '' : 'ნინო.')];
   return new Response(new ReadableStream({ start(c) { parts.forEach(p => c.enqueue(new TextEncoder().encode(p))); c.close(); } }));
@@ -105,26 +108,44 @@ check('a model that answers 500 or 503 hands over to the next one, and is not ma
   assert.deepEqual(spentKeys(), []);
   assert.deepEqual(await ask('ახალი კითხვა'), [200, 'flash-a flash-b gemma-c', 'გამარჯობა, ნინო.']);
 });
-check('a 429 marks the model used up for the Pacific day, and later requests skip it at once', async () => {
-  gemini = { 'flash-a': 429 };
+check('a per-day 429 marks the model used up for the Pacific day, and later requests skip it at once', async () => {
+  gemini = { 'flash-a': DAILY };
   assert.deepEqual(await ask('ერთი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
   assert.deepEqual(spentKeys(), [`spent:${day}`]);
-  assert.deepEqual(JSON.parse(state.get(`spent:${day}`)), { 'flash-a': 'quota' });
+  assert.deepEqual(JSON.parse(state.get(`spent:${day}`)), { 'flash-a': { state: 'quota' } });
   assert.deepEqual(await ask('ორი'), [200, 'flash-b', 'გამარჯობა, ნინო.']);
   /* the next Pacific day starts with a clean slate */
   state.set('spent:2000-01-01', state.get(`spent:${day}`)); state.delete(`spent:${day}`);
   assert.deepEqual(await ask('სამი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
 });
+check('a per-minute 429, or one that does not say, skips the model for 60 seconds only', async () => {
+  for (const answer of [MINUTE, 429, { status: 429, body: { error: { details: [] } } }]) {
+    state.clear(); state.set('models', '[]'); gemini = { 'flash-a': answer };
+    const before = Date.now();
+    assert.deepEqual(await ask('ერთი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+    const mark = JSON.parse(state.get(spentKeys()[0]))['flash-a'];
+    assert.equal(mark.state, 'busy'); assert.ok(mark.until >= before + 60000 && mark.until <= Date.now() + 60000);
+    assert.deepEqual(await ask('ორი'), [200, 'flash-b', 'გამარჯობა, ნინო.']);
+    assert.equal((await (await call('/models', null, { method: 'GET' })).json()).models[0].state, 'busy');
+    /* a minute later the model is tried again, and the old mark is dropped when it is marked anew */
+    const marks = JSON.parse(state.get(spentKeys()[0])); marks['flash-a'].until = Date.now() - 1; state.set(spentKeys()[0], JSON.stringify(marks));
+    assert.deepEqual(await ask('სამი'), [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
+    assert.equal((await (await call('/models', null, { method: 'GET' })).json()).models[0].state, 'busy');
+  }
+  state.clear(); state.set('models', '[]'); gemini = { 'flash-a': MINUTE }; await ask('ერთი');
+  const marks = JSON.parse(state.get(spentKeys()[0])); marks['flash-a'].until = Date.now() - 1; state.set(spentKeys()[0], JSON.stringify(marks));
+  assert.equal((await (await call('/models', null, { method: 'GET' })).json()).models[0].state, 'ready');
+});
 check('a model Google does not know (404) is marked missing and skipped', async () => {
   gemini = { 'flash-a': 404 };
-  await ask('ერთი'); assert.deepEqual(JSON.parse(state.get(spentKeys()[0])), { 'flash-a': 'missing' });
+  await ask('ერთი'); assert.deepEqual(JSON.parse(state.get(spentKeys()[0])), { 'flash-a': { state: 'missing' } });
   assert.deepEqual(await ask('ორი'), [200, 'flash-b', 'გამარჯობა, ნინო.']);
 });
 check('only when every model has failed does the relay refuse', async () => {
   gemini = { 'flash-a': 503, 'flash-b': 500, 'gemma-c': 503 };
   assert.deepEqual(await ask(), [502, 'flash-a flash-b gemma-c', 'gemini 503']);
-  gemini = { 'flash-a': 429, 'flash-b': 429, 'gemma-c': 429 };
+  gemini = { 'flash-a': DAILY, 'flash-b': MINUTE, 'gemma-c': DAILY };
   assert.deepEqual(await ask('ორი'), [429, 'flash-a flash-b gemma-c', 'gemini 429']);
   assert.deepEqual(await ask('სამი'), [429, '', 'gemini 429'], 'every model is used up: nothing is called');
   assert.deepEqual([...state.keys()].filter(k => k.startsWith('ai:')), [], 'a failure is never cached');
@@ -179,10 +200,10 @@ check('model list that cannot be read is retried in an hour, and the chain still
 });
 check('GET /models shows the chain, the extra models and which are used up today, for ORIGIN only', async () => {
   state.set('models', JSON.stringify(['flash-a', 'gemini-9-flash-extra', 'gemma-9-it']));
-  gemini = { 'flash-a': 429 }; await ask('ერთი'); await ask('ორი');
+  gemini = { 'flash-a': DAILY, 'flash-b': MINUTE }; await ask('ერთი'); await ask('ორი');
   const r = await call('/models', null, { method: 'GET' }), j = await r.json();
   assert.equal(r.status, 200); assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN); assert.match(j.day, /^\d{4}-\d{2}-\d{2}$/);
-  assert.deepEqual(j.models.map(m => [m.model, m.state, m.extra]), [['flash-a', 'quota', false], ['flash-b', 'ready', false], ['gemma-c', 'ready', false], ['gemini-9-flash-extra', 'ready', true], ['gemma-9-it', 'ready', true]]);
+  assert.deepEqual(j.models.map(m => [m.model, m.state, m.extra]), [['flash-a', 'quota', false], ['flash-b', 'busy', false], ['gemma-c', 'ready', false], ['gemini-9-flash-extra', 'ready', true], ['gemma-9-it', 'ready', true]]);
   assert.equal((await call('/models', null, { method: 'GET', origin: 'https://evil.example' })).status, 403);
   assert.equal((await call('/models', {})).status, 404);
 });

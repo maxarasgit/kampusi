@@ -11,6 +11,7 @@ const PHOTO_DAYS = 30; // a photo is forgotten this long after it was stored
 const QUOTA_TZ = 'America/Los_Angeles'; // Gemini's free quota resets at midnight Pacific
 const ATTEMPT_WAIT = 3500; // milliseconds one model may take to start answering
 const DEADLINE = 7500; // milliseconds from the request to the last try: the app gives up after 8 seconds
+const BUSY_PAUSE = 60000; // milliseconds a model that hit a per-minute limit is skipped
 const ANSWER_TTL = 86400; // seconds an AI answer stays cached
 const MODELS_TTL = 86400, MODELS_RETRY = 3600; // seconds the model list from Google is kept, or the wait after it could not be read
 const REPLAY_CHUNK = 48, REPLAY_GAP = 15; // characters and milliseconds per step when a cached answer streams
@@ -168,25 +169,32 @@ async function listed(env, ctx) {
 }
 const chain = async (env, ctx) => [...new Set([...configured(env), ...await listed(env, ctx)])];
 
-/* models that cannot answer today, with the reason: quota (429) or missing (404). The day is part of the key, so the mark ends at midnight Pacific. */
+/* models that cannot answer for now, by state: quota (the daily quota is hit), missing (404) or busy (a per-minute limit, until a time).
+   The day is part of the key, so quota and missing end at midnight Pacific. */
 const spentKey = () => `spent:${quotaDay()}`;
+const unavailable = mark => mark && (mark.state !== 'busy' || mark.until > Date.now());
 const spentToday = async env => await env.STATE.get(spentKey(), 'json') || {};
-const markSpent = async (env, model, why) => env.STATE.put(spentKey(), JSON.stringify({ ...await spentToday(env), [model]: why }), { expirationTtl: 2 * 86400 });
+const markSpent = async (env, model, mark) => env.STATE.put(spentKey(), JSON.stringify({ ...Object.fromEntries(Object.entries(await spentToday(env)).filter(([, m]) => unavailable(m))), [model]: mark }), { expirationTtl: 2 * 86400 });
+/* Gemini's 429 names the quota it hit: only a per-day quota keeps the model out until midnight Pacific; a per-minute or unreadable one for a minute */
+async function limitMark(res) {
+  const daily = await res.json().then(j => /perday/i.test(JSON.stringify(j.error?.details)), () => false);
+  return daily ? { state: 'quota' } : { state: 'busy', until: Date.now() + BUSY_PAUSE };
+}
 
 /* models and which of them are used up today, for the pitch page */
 async function modelStatus(env, ctx) {
   const spent = await spentToday(env), main = new Set(configured(env));
-  return { day: quotaDay(), models: (await chain(env, ctx)).map(model => ({ model, extra: !main.has(model), state: spent[model] || 'ready' })) };
+  return { day: quotaDay(), models: (await chain(env, ctx)).map(model => ({ model, extra: !main.has(model), state: unavailable(spent[model]) ? spent[model].state : 'ready' })) };
 }
 
-/* One streaming request to Gemini, by the first model that answers: 429 and 404 mark the model as unavailable for the day,
+/* One streaming request to Gemini, by the first model that answers: a 429 marks the model unavailable for a minute or the day, a 404 for the day,
    any other failure or a slow start moves on to the next one. Gemma takes no system instruction, so it comes first in the user's text. */
 async function gemini(env, ctx, system, input) {
   const spent = await spentToday(env), started = Date.now();
   let failed = 429;
   for (const model of await chain(env, ctx)) {
     const left = DEADLINE - (Date.now() - started);
-    if (spent[model]) continue;
+    if (unavailable(spent[model])) continue;
     if (left < 500) break;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), Math.min(left, ATTEMPT_WAIT));
     const user = { role: 'user', parts: [{ text: model.startsWith('gemma') ? `${system}\n\n${input}` : input }] };
@@ -198,8 +206,10 @@ async function gemini(env, ctx, system, input) {
       });
     } catch { failed = 504; continue; } finally { clearTimeout(timer); }
     if (up.ok && up.body) return { up, model };
-    await up.body?.cancel();
-    if (up.status === 429 || up.status === 404) { spent[model] = up.status === 429 ? 'quota' : 'missing'; ctx.waitUntil(markSpent(env, model, spent[model])); } else failed = up.status;
+    if (up.status === 429 || up.status === 404) {
+      spent[model] = up.status === 429 ? await limitMark(up) : { state: 'missing' };
+      ctx.waitUntil(markSpent(env, model, spent[model]));
+    } else { await up.body?.cancel(); failed = up.status; }
   }
   throw new Refusal(failed === 429 ? 429 : 502, `gemini ${failed}`);
 }
