@@ -7,7 +7,7 @@
 <link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="fonts.css">
 <style>
-:root{--ink:#0b0c0e;--ink-2:#4a4f57;--ink-3:#868b93;--line:#e7e8eb;--fill:#f3f4f6;--accent:#2457f5;--ok:#16834a;--ok-soft:#e8f5ee}
+:root{--ink:#0b0c0e;--ink-2:#4a4f57;--ink-3:#868b93;--line:#e7e8eb;--fill:#f3f4f6;--accent:#2457f5;--ok:#16834a;--ok-soft:#e8f5ee;--alert:#dc2f35}
 *{box-sizing:border-box;margin:0}
 body{font-family:'Google Sans',system-ui,sans-serif;color:var(--ink);background:#fff;min-height:100vh;-webkit-font-smoothing:antialiased}
 .wrap{min-height:100vh;display:grid;grid-template-columns:minmax(320px,520px) auto;justify-content:center;gap:clamp(24px,5vw,72px);align-items:center;padding:clamp(24px,5vw,64px);max-width:1400px;margin:auto}
@@ -19,6 +19,13 @@ select{margin-top:28px;font:inherit;font-size:15px;padding:11px 14px;border:1px 
 .count{margin-top:36px;display:flex;align-items:baseline;gap:10px}.count b{font-size:64px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}.count span{color:var(--ink-3);font-size:18px}
 .roster{list-style:none;padding:0;margin-top:18px;display:grid;gap:8px;max-height:30vh;overflow:hidden}
 .roster li{display:flex;align-items:center;gap:12px;font-size:16px;animation:in .4s ease-out}.roster i{width:30px;height:30px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600}.roster small{color:var(--ink-3);margin-left:auto;font-variant-numeric:tabular-nums}
+.roster li.real i{background:var(--accent);color:#fff}
+.live{margin-top:20px;display:grid;gap:10px;justify-items:start;font-size:15px;color:var(--ink-2)}
+.live .st{display:inline-flex;align-items:center;gap:8px}.live .st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}.live .st.bad::before{background:var(--alert)}
+.live button{border:0;background:none;padding:0;font:inherit;color:var(--accent);font-weight:500;cursor:pointer}
+.live form{display:grid;gap:10px;width:min(100%,360px)}.live input{font:inherit;font-size:15px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.live form button{background:var(--ink);color:#fff;border-radius:12px;padding:11px 14px;font-weight:600}.live form button:disabled{opacity:.55}
+.live .err{color:var(--alert)}
 @keyframes in{from{opacity:0;transform:translateY(-6px)}}
 .qrbox{display:grid;gap:16px;justify-items:center}
 .qr{width:min(72vh,46vw);aspect-ratio:1;display:grid;place-items:center;padding:22px;border-radius:28px;background:#fff;box-shadow:0 0 0 1px var(--line),0 30px 60px #0b0c0e14}.qr svg{width:100%;height:100%;display:block}
@@ -38,6 +45,7 @@ select{margin-top:28px;font:inherit;font-size:15px;padding:11px 14px;border:1px 
     <label><select id="course" aria-label="ლექცია"></select></label>
     <div class="count" aria-live="polite"><b id="n">0</b><span id="of"></span></div>
     <ul class="roster" id="roster"></ul>
+    <div class="live" id="live" aria-live="polite"></div>
   </section>
   <section class="qrbox">
     <div class="qr" id="qr" role="img" aria-label="დასწრების QR-კოდი"></div>
@@ -47,6 +55,9 @@ select{margin-top:28px;font:inherit;font-size:15px;padding:11px 14px;border:1px 
 </div>
 <script src="vendor/qrcode.js"></script>
 <script src="js/ai.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/live.js"></script>
 <script>
 const STEP = 10000;
 const LECTURES = [
@@ -55,7 +66,7 @@ const LECTURES = [
   { c: 'CS305', name: 'ვებ-დეველოპმენტი', lect: 'თამარ გელაშვილი', room: '301', group: 32 },
   { c: 'ENG202', name: 'ინგლისური ენა B2', lect: 'ანა ლორთქიფანიძე', room: '118', group: 24 }
 ];
-/* classmates who arrive on their own during the demo; real check-ins need the shared backend */
+/* classmates who arrive on their own during the lecture; real check-ins from the app join them once a lecturer signs in */
 const CLASS = ['გიორგი კაპანაძე', 'მარიამ ჯავახიშვილი', 'ლუკა ბერიძე', 'ანი წიკლაური', 'დავით გოგიაშვილი', 'ელენე მაისურაძე', 'ნიკა ლომიძე', 'სალომე ხარაიშვილი', 'საბა ქავთარაძე', 'თეკლა ნოზაძე', 'ირაკლი შენგელია', 'ნათია ჩიქოვანი', 'ლევან ტყეშელაშვილი', 'ქეთი ბაქრაძე'];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,10 +77,12 @@ const APP = new URL('index.html', location.href).href;
 const REFILL = 30; // windows of STEP: refill when under 5 minutes of codes are left
 let lec = LECTURES[0], win = -1, arrived = [], codes = { c: '', tokens: {} };
 const filling = {};
+/* every code this screen showed, per course: a check-in counts only with one of them */
+const issued = {};
 /* the relay signs the next 10 minutes of codes at once, so the screen keeps working if the network drops */
 function refill({ c, room }) {
   return filling[c] ||= relay('/sign/att', { c, r: room })
-    .then(res => { codes = { c, tokens: Object.fromEntries(res.tokens) }; })
+    .then(res => { codes = { c, tokens: Object.fromEntries(res.tokens) }; res.tokens.forEach(([, tok]) => (issued[c] ||= new Set()).add(tok)); })
     .catch(() => { /* offline: the codes already signed keep working */ })
     .finally(() => { delete filling[c]; });
 }
@@ -90,14 +103,52 @@ function show() {
   const d = new Date();
   $('meta').innerHTML = [lec.lect, `ოთახი ${lec.room}`, `${d.getDate()} ${MONTHS[d.getMonth()]}`].map(x => `<span>${esc(x)}</span>`).join('');
   $('n').textContent = arrived.length; $('of').textContent = `/ ${lec.group} სტუდენტი დაესწრო`;
-  $('roster').innerHTML = arrived.slice(0, 8).map(a => `<li><i>${esc(initials(a.n))}</i>${esc(a.n)}<small>${a.t}</small></li>`).join('');
+  $('roster').innerHTML = arrived.slice(0, 8).map(a => `<li${a.id ? ' class="real"' : ''}><i>${esc(initials(a.n))}</i>${esc(a.n)}<small>${a.t}</small></li>`).join('');
 }
 function arrive() {
-  if (arrived.length < CLASS.length) arrived.unshift({ n: CLASS[arrived.length], t: hhmm(new Date()) });
+  const next = CLASS[arrived.filter(a => !a.id).length];
+  if (next) arrived.unshift({ n: next, t: hhmm(new Date()) });
   show(); setTimeout(arrive, 3500 + Math.random() * 6000);
 }
 $('course').innerHTML = LECTURES.map((l, i) => `<option value="${i}">${esc(l.c)}, ${esc(l.name)}</option>`).join('');
-$('course').onchange = e => { lec = LECTURES[e.target.value]; arrived = []; win = -1; show(); draw(); };
+$('course').onchange = e => { lec = LECTURES[e.target.value]; arrived = []; win = -1; show(); draw(); if (feed) catchUp(); };
+
+/* ---------- Real check-ins: students who scan the code in the app, through the Supabase project in js/config.js ---------- */
+let db = null, feed = null, online = false, liveMsg = '';
+function checkedIn(row) {
+  if (row.course !== lec.c || !issued[lec.c]?.has(row.token) || arrived.some(a => a.id === row.id)) return;
+  arrived.unshift({ id: row.id, n: row.name, t: hhmm(new Date(row.created_at)) }); show();
+}
+/* today's check-ins for this lecture, for any that arrived while the connection was down */
+const catchUp = () => liveCall(db.from('checkins').select('id, name, token, course, created_at').eq('course', lec.c).eq('day', new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tbilisi' })).order('created_at'))
+  .then(rows => rows.forEach(checkedIn)).catch(() => {});
+function listen() {
+  feed = db.channel('checkins')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'checkins' }, p => checkedIn(p.new))
+    .subscribe(state => { online = state === 'SUBSCRIBED'; drawLive(); if (online) catchUp(); });
+}
+function drawLive() {
+  const box = $('live');
+  if (feed) box.innerHTML = `<span class="st${online ? '' : ' bad'}">${online ? 'აპიდან შესვლები პირდაპირ ჩანს' : 'კავშირი გაწყდა, ვცდილობ ხელახლა'}</span>`;
+  else if (liveMsg) signInForm();
+  else { box.innerHTML = '<button id="liveOpen">აპიდან შესვლების ჩვენება</button>'; $('liveOpen').onclick = signInForm; }
+}
+function signInForm() {
+  $('live').innerHTML = `<form id="liveForm"><input name="email" type="email" autocomplete="username" placeholder="ლექტორის ელფოსტა" aria-label="ელფოსტა" required><input name="password" type="password" autocomplete="current-password" placeholder="პაროლი" aria-label="პაროლი" required>${liveMsg ? `<span class="err" role="alert">${esc(liveMsg)}</span>` : ''}<button>შესვლა</button></form>`;
+  $('liveForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'მოწმდება';
+    try { await staffSignIn(f.email.value.trim(), f.password.value, 'lecturer'); liveMsg = ''; listen(); }
+    catch (err) { liveMsg = err.message; }
+    drawLive();
+  };
+  $('liveForm').email.focus();
+}
+if (LIVE_ON) {
+  db = liveDb('staff');
+  staffHas('lecturer').then(ok => { if (ok) listen(); else drawLive(); }).catch(() => drawLive());
+}
+
 show(); draw(); setInterval(draw, 1000); setTimeout(arrive, 2500);
 </script>
 </body>

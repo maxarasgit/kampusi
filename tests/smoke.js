@@ -1,9 +1,11 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
-/* the app's own scripts in js/ run inline, each as its own script and in page order; vendor libraries are left out */
+/* the app's own scripts in js/ run inline, each as its own script and in page order; vendor libraries are left out,
+   and the live backend is switched off, so every feature runs its local path */
 const page = process.argv[2];
-const html = fs.readFileSync(page, 'utf8').replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => src.startsWith('js/') ? `<script>${fs.readFileSync(path.join(path.dirname(page), src), 'utf8')}</script>` : '');
+const inline = src => { const code = fs.readFileSync(path.join(path.dirname(page), src), 'utf8'); return src === 'js/config.js' ? code.replace(/= '[^']*';/g, "= '';") : code; };
+const html = fs.readFileSync(page, 'utf8').replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => src.startsWith('js/') ? `<script>${inline(src)}</script>` : '');
 const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/#today', pretendToBeVisual: true });
 const { window } = dom; const doc = window.document;
 const errors = [];
@@ -133,7 +135,7 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   // wallet share
   home(); open('wallet'); click('[data-a=shareSheet]'); click('[data-a=shareMake][data-v="7"]'); console.log('share', text().includes('kampusi.ge/v/')); click('[data-a=open][data-v=verify]'); console.log('verify', text().includes('ნამდვილია'));
   // canteen
-  home(); open('canteen'); click('[data-a=cart][data-v="1"]'); click('[data-a=cart][data-v="1"]'); click('[data-a=checkout]'); click('[data-a=orderDo]'); console.log('order', text().includes('A41')); await wait(7300); console.log('order ready', text().includes('მზადაა'));
+  home(); open('canteen'); click('[data-a=cart][data-v="1"]'); click('[data-a=cart][data-v="1"]'); click('[data-a=checkout]'); click('[data-a=orderDo]'); await wait(50); console.log('order', text().includes('A41')); await wait(7300); console.log('order ready', text().includes('მზადაა'));
   // dm
   home(); open('dm', 'dm1'); submit('form[data-f=dm]', { m: 'კი, დაინტერესებული ვარ' }); await wait(2800); console.log('dm reply', doc.querySelectorAll('.bub').length);
   // search
