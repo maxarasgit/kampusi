@@ -1,5 +1,5 @@
 /* Kampusi relay: forwards AI prompts to Gemini on the free tier and signs certificates, student IDs, attendance codes and recommendation letters.
-   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL. Bindings: LIMITER, PHOTOS (KV). */
+   Secrets (wrangler secret put): GEMINI_KEY, UNI_KEY, ATT_KEY. Vars (wrangler.toml): ORIGIN, GEMINI_MODEL, GEMINI_FALLBACK_MODEL. Bindings: LIMITER, PHOTOS (KV). */
 
 const MAX_BODY = 20000; // characters in one request
 const MAX_INPUT = 9000; // characters of feature input sent to the model
@@ -8,6 +8,9 @@ const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attend
 const CERT_DAYS = 90;
 const MAX_PHOTO = 12000; // bytes of one student ID photo
 const PHOTO_DAYS = 30; // a photo is forgotten this long after it was stored
+const RETRY_STATUS = new Set([429, 500, 503]); // Gemini answers these when it is busy
+const RETRY_PAUSE = 300; // milliseconds before the second try on the same model
+const ATTEMPT_WAIT = [2500, 2000, 2000]; // milliseconds each try may wait for Gemini to start answering: the app gives up after 8 seconds
 const PHOTO_PATH = /^\/photo\/([\w-]{16})$/;
 
 /* the one student of the pitch. A real deployment reads this from the university's records after the student signs in. */
@@ -120,15 +123,29 @@ const ROUTES = {
     need(Object.hasOwn(FEATURES, b.feature), 'feature');
     need(typeof b.input === 'string' && b.input.trim().length > 0, 'input');
     if (b.input.length > MAX_INPUT) throw new Refusal(413, 'input too long');
-    const up = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-      body: JSON.stringify({ system_instruction: { parts: [{ text: FEATURES[b.feature] }] }, contents: [{ role: 'user', parts: [{ text: b.input }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }),
-    });
+    const up = await gemini(env, JSON.stringify({ system_instruction: { parts: [{ text: FEATURES[b.feature] }] }, contents: [{ role: 'user', parts: [{ text: b.input }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.6 } }));
     if (!up.ok || !up.body) throw new Refusal(up.status === 429 ? 429 : 502, `gemini ${up.status}`);
     return new Response(up.body.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
   },
 };
+
+/* One streaming request to Gemini: the main model, the main model again after a short pause, then the fallback model.
+   Only a busy answer (429, 500, 503) or no answer in time moves on to the next try; the stream itself is left alone. */
+async function gemini(env, body) {
+  const models = [env.GEMINI_MODEL, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter(Boolean);
+  let up;
+  for (const [i, model] of models.entries()) {
+    if (i === 1) await new Promise(r => setTimeout(r, RETRY_PAUSE));
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ATTEMPT_WAIT[i]);
+    try {
+      up = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body, signal: stop.signal,
+      });
+    } catch { up = new Response(null, { status: 503 }); } finally { clearTimeout(timer); }
+    if (!RETRY_STATUS.has(up.status)) break;
+  }
+  return up;
+}
 
 /* Gemini server-sent events in, the answer's text out */
 function sseText() {

@@ -6,6 +6,8 @@ compatibility_date = "2025-09-01"
 ORIGIN = "https://maxarasgit.github.io"
 # any Gemini Flash model on the free tier; the alias follows Google's newest Flash
 GEMINI_MODEL = "gemini-flash-latest"
+# tried once when the main model stays busy (429, 500 or 503) after a retry
+GEMINI_FALLBACK_MODEL = "gemini-flash-lite-latest"
 
 # per-IP limit: 30 requests a minute
 [[ratelimits]]
