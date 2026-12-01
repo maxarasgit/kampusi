@@ -32,7 +32,7 @@ const settle = async () => { while (pending.length) await pending.shift(); };
 const env = { ORIGIN, PHOTOS, STATE, GEMINI_MODELS: 'flash-a, flash-b,gemma-c', GEMINI_KEY: 'key-test', UNI_KEY: uni.priv, ATT_KEY: att.priv, LIMITER: { limit: async () => ({ success: !limited }) } };
 
 /* fake Gemini: one event split across two network chunks, then a second event. gemini maps a model to the status it answers
-   (an object adds a delay before answering, a stall that gives no words, or takes: milliseconds on the clock; 'empty' ends at once); text replaces the answer.
+   (an object adds a delay before answering, a finish reason for the last event, a stall that gives no words, or takes: milliseconds on the clock; 'empty' ends at once); text replaces the answer.
    The model list comes in two pages. */
 let gemini = {}, text = '', seen, tried = [], sent = [];
 const listPages = [
@@ -53,8 +53,8 @@ globalThis.fetch = async (url, init) => {
   if (answer.stall) return new Response(new ReadableStream({ start(c) { init.signal.addEventListener('abort', () => c.error(new Error('aborted'))); } }));
   if (answer === 'empty') return new Response(new ReadableStream({ start(c) { c.close(); } }));
   if (status !== 200) return new Response(answer.body ? JSON.stringify(answer.body) : 'no', { status });
-  const ev = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\n`;
-  const first = ev(text || 'გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev(text ? '' : 'ნინო.')];
+  const ev = (t, finishReason) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] }, finishReason }] })}\r\n\n`;
+  const first = ev(text || 'გამარჯობა, '), parts = [first.slice(0, 20), first.slice(20), ev(text ? '' : 'ნინო.', answer.finish)];
   return new Response(new ReadableStream({ start(c) { parts.forEach(p => c.enqueue(new TextEncoder().encode(p))); c.close(); } }));
 };
 
@@ -230,6 +230,22 @@ check('thinking is off or at its minimum, and only where the model takes the set
     const base = { maxOutputTokens: 2048, temperature: 0.6 };
     assert.deepEqual(sent.map(x => x.config), [{ ...base, thinkingConfig: { thinkingLevel: 'minimal' } }, { ...base, thinkingConfig: { thinkingBudget: 0 } }, base, base, base]);
   } finally { env.GEMINI_MODELS = 'flash-a, flash-b,gemma-c'; }
+});
+check('long generations may write 8,192 tokens, the others 2,048', async () => {
+  for (const feature of [...QUICK_FEATURES, ...LONG_FEATURES]) {
+    await ask(feature, feature);
+    assert.equal(sent.at(-1).config.maxOutputTokens, LONG_FEATURES.includes(feature) ? 8192 : 2048, feature);
+  }
+});
+check('an answer cut off at the token limit is logged as truncated and not cached; a finished one is cached', async () => {
+  gemini = { 'flash-a': { finish: 'MAX_TOKENS' } };
+  assert.deepEqual(await ask('ერთი', 'copilot'), [200, 'flash-a', 'გამარჯობა, ნინო.']);
+  assert.equal(lines.length, 2); assert.match(lines[0], /^ai feature=copilot model=flash-a status=200 /); assert.equal(lines[1], 'ai truncated feature=copilot model=flash-a chars=16');
+  assert.deepEqual([...state.keys()].filter(k => k.startsWith('ai:')), [], 'a cut-off answer is not cached');
+  assert.deepEqual(await ask('ერთი', 'copilot'), [200, 'flash-a', 'გამარჯობა, ნინო.'], 'so the next request asks again');
+  gemini = { 'flash-a': { finish: 'STOP' } };
+  await ask('ორი', 'copilot');
+  assert.equal(lines.length, 1); assert.equal([...state.keys()].filter(k => k.startsWith('ai:')).length, 1);
 });
 check('every model attempt logs one line: model, status, milliseconds and cache', async () => {
   gemini = { 'flash-a': 503 }; await ask('ერთი');

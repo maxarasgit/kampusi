@@ -3,6 +3,7 @@
 
 const MAX_BODY = 20000; // characters in one request
 const MAX_INPUT = 9000, MAX_INPUT_LONG = 40000; // characters of feature input sent to the model: most features, the long generations (LONG_FEATURES)
+const OUTPUT_TOKENS = 2048, OUTPUT_TOKENS_LONG = 8192; // tokens a model may write: most features, the long generations
 const MAX_AI_BODY = 2 * MAX_INPUT_LONG + 1000; // characters in one /ai request: the longest input with every character escaped in the JSON
 const BATCH = 600; // seconds of codes signed ahead, so the QR keeps changing offline
 const ID_STEP = 30, ATT_STEP = 10; // seconds per student ID code and per attendance code
@@ -136,7 +137,8 @@ const ROUTES = {
     const answer = (stream, cache, model) => new Response(stream.pipeThrough(new TextEncoderStream()), { headers: { ...cors, 'access-control-expose-headers': 'x-cache, x-model', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-cache': cache, 'x-model': model } });
     if (hit) { logTry(b.feature, hit.model, 200, began, 'hit'); return answer(replay(hit.text), 'hit', hit.model); }
     const { stream, model } = await gemini(env, ctx, b.feature, b.input);
-    return answer(stream.pipeThrough(new TextDecoderStream()).pipeThrough(sseText()).pipeThrough(remember(env, ctx, key, model)), 'miss', model);
+    const ended = { truncated: false };
+    return answer(stream.pipeThrough(new TextDecoderStream()).pipeThrough(sseText(ended)).pipeThrough(remember(env, ctx, key, b.feature, model, ended)), 'miss', model);
   },
 };
 
@@ -215,7 +217,7 @@ async function gemini(env, ctx, feature, input) {
         body: JSON.stringify({
           ...(gemma ? {} : { system_instruction: { parts: [{ text: system }] } }),
           contents: [{ role: 'user', parts: [{ text: gemma ? `${system}\n\n${input}` : input }] }],
-          generationConfig: { maxOutputTokens: 2048, temperature: 0.6, ...(think && { thinkingConfig: think }) },
+          generationConfig: { maxOutputTokens: LONG_FEATURES.has(feature) ? OUTPUT_TOKENS_LONG : OUTPUT_TOKENS, temperature: 0.6, ...(think && { thinkingConfig: think }) },
         }),
       });
       if (up.ok && up.body) { reader = up.body.getReader(); head = await reader.read(); } // the first words, inside the same wait
@@ -244,12 +246,15 @@ async function gemini(env, ctx, feature, input) {
   throw new Refusal(failed === 429 ? 429 : 502, `gemini ${failed}`);
 }
 
-/* a finished answer is kept for a day; one that stops half way is not */
-function remember(env, ctx, key, model) {
+/* a finished answer is kept for a day; one that stops half way, or that the model cut off at its token limit (and logs), is not */
+function remember(env, ctx, key, feature, model, ended) {
   let text = '';
   return new TransformStream({
     transform(chunk, ctl) { text += chunk; ctl.enqueue(chunk); },
-    flush() { if (text.trim()) ctx.waitUntil(env.STATE.put(key, JSON.stringify({ text, model }), { expirationTtl: ANSWER_TTL })); },
+    flush() {
+      if (ended.truncated) console.log(`ai truncated feature=${feature} model=${model} chars=${text.length}`);
+      else if (text.trim()) ctx.waitUntil(env.STATE.put(key, JSON.stringify({ text, model }), { expirationTtl: ANSWER_TTL }));
+    },
   });
 }
 
@@ -266,12 +271,16 @@ function replay(text) {
   });
 }
 
-/* Gemini server-sent events in, the answer's text out */
-function sseText() {
+/* Gemini server-sent events in, the answer's text out; ended.truncated is set when Gemini stopped at the token limit */
+function sseText(ended) {
   let buf = '';
   const emit = (line, ctl) => {
     if (!line.startsWith('data:')) return;
-    try { const parts = JSON.parse(line.slice(5)).candidates?.[0]?.content?.parts || []; const t = parts.filter(p => !p.thought).map(p => p.text || '').join(''); if (t) ctl.enqueue(t); } catch { /* keep-alive or partial line */ }
+    try {
+      const c = JSON.parse(line.slice(5)).candidates?.[0], t = (c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+      if (t) ctl.enqueue(t);
+      if (c?.finishReason === 'MAX_TOKENS') ended.truncated = true;
+    } catch { /* keep-alive or partial line */ }
   };
   return new TransformStream({
     transform(chunk, ctl) { buf += chunk; const lines = buf.split(/\r?\n/); buf = lines.pop(); lines.forEach(l => emit(l, ctl)); },

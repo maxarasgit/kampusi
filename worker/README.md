@@ -61,6 +61,7 @@ The name, student ID, program and year in IDs and certificates come from the Wor
 - Gemma models take no system instruction, so the feature's prompt goes first in the user text.
 - Every finished answer is cached for 24 hours under a hash of the feature and the input, and later requests stream from the cache. The `x-cache` (`hit` or `miss`) and `x-model` response headers say which.
 - Every `/ai` request refused before a model is tried writes `ai rejected status=413 reason=input-too-long feature=copilot size=40001`: the reason is `origin-<origin>`, `rate-limit`, `body-too-long`, `json`, `feature`, `input`, `input-too-long` or `error-<message>`, and `size` counts the input's characters (the body's when there is no input).
+- Quick features may write 2,048 tokens, the long generations 8,192. When Gemini stops at that limit the relay logs `ai truncated feature=copilot model=… chars=…` and does not cache the cut-off answer.
 - Each model attempt writes one line to the log, so `npx wrangler tail` shows `ai feature=copilot model=gemini-3.5-flash status=200 ms=1840 cache=miss`. `status` is the HTTP status, or `timeout`, `empty` or `error`; `mark=` appears when a 429 or 404 marks the model; a cached answer logs `cache=hit`.
 - `GET /models` (from `ORIGIN` only) lists the chain and which models are used up today or busy for a minute. `pitch.html` shows it.
 
