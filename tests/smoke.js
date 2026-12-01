@@ -47,7 +47,14 @@ const dash = () => { const t = doc.getElementById('app').textContent + doc.getEl
   home(); open('gig', 'gig2'); click('[data-a=gigApply]'); home(); open('fund', 'f-it'); click('[data-a=fundApply]');
   home(); click('[data-a=tab][data-v=money]'); console.log('money', doc.querySelector('.card.money')?.textContent.replace(/\s+/g, ' ').slice(0, 120));
   // abroad
-  home(); open('abroadItem', 'ab1'); click('[data-a=abroadTranscript]'); click('[data-a=abroadLetter]'); await wait(50); click('[data-a=abroadLetterSave]');
+  home(); open('abroadItem', 'ab1'); click('[data-a=abroadTranscript]'); click('[data-a=open][data-v=appForm]');
+  click('[data-a=appFill]'); console.log('form filling', doc.querySelector('[data-a=appFill]').disabled); await wait(4500);
+  const form = () => S().abroad.ab1.form; console.log('form autofill', form().v.gpa, form().v.sid, form().v.english, form().letter.length > 150, Object.keys(form().auto).length);
+  submit('form[data-f=appForm]'); console.log('form incomplete', doc.querySelector('.notice[role=alert]').textContent, !form().done); dash();
+  const fv = doc.querySelector('form[data-f=appForm]'); fv.elements.born.value = '2020-01-01'; fv.elements.citizen.value = 'საქართველო';
+  submit('form[data-f=appForm]'); console.log('form born check', doc.querySelector('.notice[role=alert]').textContent, !form().done);
+  doc.getElementById('ff-born').value = '2003-05-14'; submit('form[data-f=appForm]'); console.log('form saved', !!form().done, form().v.born, doc.querySelector('.count.ok').textContent, doc.querySelector('[data-a=abroadSubmit]').disabled);
+  click('[data-a=open][data-v=appForm]'); console.log('form reopened', doc.getElementById('ff-citizen').value, doc.getElementById('ffLetter').value.length > 100); dash();
   // invite
   home(); open('invite', 'iv1'); click('[data-a=inviteAccept]'); console.log('invite', !!doc.querySelector('.card.success'));
   // community
