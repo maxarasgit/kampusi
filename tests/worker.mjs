@@ -160,12 +160,19 @@ check('only when every model has failed does the relay refuse', async () => {
   assert.deepEqual(await ask('სამი'), [429, '', 'gemini 429'], 'every model is used up: nothing is called');
   assert.deepEqual([...state.keys()].filter(k => k.startsWith('ai:')), [], 'a failure is never cached');
 });
-check('first words: a quick feature gives a model 3.5 seconds, a long one 10; a model that is too slow is skipped, not marked', async () => {
+const models = async () => (await (await call('/models', null, { method: 'GET' })).json()).models.map(m => `${m.model} ${m.state}`).join(', ');
+const expire = model => { const k = spentKeys()[0], marks = JSON.parse(state.get(k)); marks[model].until = Date.now() - 1; state.set(k, JSON.stringify(marks)); };
+check('first words: a quick feature gives a model 3.5 seconds, a long one 10; a model that times out is marked slow for 10 minutes', async () => {
   gemini = { 'flash-a': { stall: true } };
   const t = Date.now(), quick = await ask('ერთი', 'assistant');
   assert.deepEqual(quick, [200, 'flash-a flash-b', 'გამარჯობა, ნინო.']);
-  assert.ok(Date.now() - t >= 3400 && Date.now() - t < 5500 && spentKeys().length === 0);
-  assert.match(lines[0], /^ai feature=assistant model=flash-a status=timeout ms=3[5-9]\d\d cache=miss$/);
+  assert.ok(Date.now() - t >= 3400 && Date.now() - t < 5500);
+  assert.match(lines[0], /^ai feature=assistant model=flash-a status=timeout ms=3[5-9]\d\d cache=miss mark=slow$/);
+  const mark = JSON.parse(state.get(spentKeys()[0]))['flash-a'];
+  assert.equal(mark.state, 'slow'); assert.ok(mark.until >= t + 600000 && mark.until <= Date.now() + 600000, 'ten minutes');
+  assert.equal(await models(), 'flash-a slow, flash-b ready, gemma-c ready');
+  assert.deepEqual(await ask('ერთი-ბ', 'assistant'), [200, 'flash-b', 'გამარჯობა, ნინო.'], 'later requests skip the slow model at once');
+  expire('flash-a'); assert.equal(await models(), 'flash-a ready, flash-b ready, gemma-c ready');
   gemini = { 'flash-a': { delay: 4500 } };
   assert.deepEqual(await ask('ორი', 'copilot'), [200, 'flash-a', 'გამარჯობა, ნინო.']);
   assert.match(lines[0], /^ai feature=copilot model=flash-a status=200 ms=4[5-9]\d\d cache=miss$/);
@@ -177,6 +184,17 @@ check('time budget: quick features stop trying after 7.5 seconds, long ones afte
     gemini = slow(4000); assert.deepEqual(await ask(feature, feature), [502, 'flash-a flash-b gemma-c', 'gemini 503'], feature);
     gemini = slow(13000); assert.deepEqual(await ask(feature, feature), [502, 'flash-a flash-b', 'gemini 503'], feature);
   }
+});
+check('a timeout cut short by the end of the budget does not mark the model slow, and slow models are the last resort', async () => {
+  gemini = { 'flash-a': { status: 503, takes: 7000 }, 'flash-b': { stall: true } };
+  assert.deepEqual(await ask('ერთი'), [502, 'flash-a flash-b', 'gemini 504']);
+  assert.deepEqual(spentKeys(), [], 'flash-b had only half a second left');
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()), slow = { state: 'slow', until: Date.now() + 600000 };
+  gemini = {};
+  state.set(`spent:${day}`, JSON.stringify({ 'flash-a': slow, 'flash-b': slow, 'gemma-c': slow }));
+  assert.deepEqual(await ask('ორი'), [200, 'flash-a', 'გამარჯობა, ნინო.'], 'every model is slow: they are tried anyway');
+  state.set(`spent:${day}`, JSON.stringify({ 'flash-a': { state: 'quota' }, 'flash-b': slow, 'gemma-c': { state: 'quota' } }));
+  assert.deepEqual(await ask('სამი'), [200, 'flash-b', 'გამარჯობა, ნინო.'], 'a slow model is tried before giving up, a used-up one never');
 });
 check('the app waits longer than the relay for the same features', async () => {
   const relaySrc = fs.readFileSync(new URL('../worker/src/index.js', import.meta.url), 'utf8'), appSrc = fs.readFileSync(new URL('../js/ai.js', import.meta.url), 'utf8');
