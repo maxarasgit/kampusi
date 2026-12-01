@@ -15,7 +15,7 @@ function cvExperience() {
 const cvSection = (title, key, body, empty) => `<section class="cv-sec"><div class="row between"><h3>${title}</h3><button class="link-btn" data-a="cvEdit" data-v="${key}">${body ? 'შეცვლა' : 'დამატება'}</button></div>${body || `<button class="cv-empty" data-a="cvEdit" data-v="${key}">${IC.plus}<span>${empty}</span></button>`}</section>`;
 function vCV() {
   const c = cvData(), sk = skills(), list = cvChecklist(), done = list.filter(x => x[2]).length, pct = Math.round(done / list.length * 100), next = list.find(x => !x[2]);
-  const clubs = S.clubs.filter(x => x.joined), recs = S.recs.filter(r => r.status === 'approved'), exp = cvExperience();
+  const clubs = S.clubs.filter(x => x.joined), recs = recoDone(), exp = cvExperience();
   const links = [['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['web', 'პორტფოლიო']].filter(([k]) => c.links[k]);
   return backBar('ჩემი CV') + `<div class="card cv-meter"><div class="row between"><b class="nowrap">CV შევსებულია ${pct}%</b>${next ? `<button class="link-btn sm" data-a="cvEdit" data-v="${next[0]}">+ ${next[1]}</button>` : '<span class="pill ok">მზადაა</span>'}</div><div class="bar ok"><i style="width:${pct}%"></i></div></div>
   <div class="card cv-head"><label class="cv-photo" aria-label="ფოტოს ატვირთვა">${myAvatar('xl')}<span class="cv-cam">${IC.plus}</span><input type="file" accept="image/*" data-a="cvPhoto" hidden></label>
@@ -26,7 +26,7 @@ function vCV() {
   ${c.skills.length ? `<small class="cv-label">ჩემი უნარები</small><div class="cv-chips">${c.skills.map((s, i) => `<span class="chip-o">${esc(s)}<button data-a="cvDelSkill" data-i="${i}" aria-label="წაშლა: ${esc(s)}">${IC.x}</button></span>`).join('')}</div>` : ''}</section>
   ${cvSection('ენები', 'langs', c.langs.length ? `<div class="list flat">${c.langs.map((l, i) => `<div class="item"><span class="grow"><span class="t">${esc(l.n)}</span></span><span class="pill">${esc(l.lvl)}</span><button class="icon-btn sm" data-a="cvDelLang" data-i="${i}" aria-label="წაშლა: ${esc(l.n)}">${IC.x}</button></div>`).join('')}</div>` : '', 'რომელ ენებზე საუბრობ')}
   ${cvSection('გამოცდილება', 'exp', exp.length ? `<div class="list flat">${exp.map(e => `<div class="item cv-exp"><span class="grow"><span class="t">${esc(e.role)}</span><small>${esc(e.org)}, ${esc(e.when)}</small>${e.text ? `<small class="clamp">${esc(e.text)}</small>` : ''}</span>${e.verified ? `<span class="verified">${check()}</span>` : `<button class="icon-btn sm" data-a="cvDelExp" data-i="${c.exp.indexOf(e)}" aria-label="წაშლა">${IC.x}</button>`}</div>`).join('')}</div>` : '', 'სამსახური, სტაჟირება, პროექტი')}
-  <section class="cv-sec"><h3>აქტივობები</h3><div class="list flat">${clubs.map(x => `<div class="item"><span class="grow"><span class="t">${esc(x.name)}</span><small>კლუბის წევრი</small></span><span class="verified">${check()}</span></div>`).join('')}<div class="item"><span class="grow"><span class="t">მოხალისეობა</span><small>${S.vol} საათი</small></span><span class="verified">${check()}</span></div>${recs.map(r => `<div class="item"><span class="grow"><span class="t">რეკომენდაცია: ${esc(LECTURERS[r.lect].name)}</span><small>${esc(LECTURERS[r.lect].title)}</small></span><span class="verified">${check()}</span></div>`).join('')}</div></section>
+  <section class="cv-sec"><h3>აქტივობები</h3><div class="list flat">${clubs.map(x => `<div class="item"><span class="grow"><span class="t">${esc(x.name)}</span><small>კლუბის წევრი</small></span><span class="verified">${check()}</span></div>`).join('')}<div class="item"><span class="grow"><span class="t">მოხალისეობა</span><small>${S.vol} საათი</small></span><span class="verified">${check()}</span></div>${recs.map(r => `<div class="item"><span class="grow"><span class="t">რეკომენდაცია: ${esc(LECTURERS[r.teacher].name)}</span><small>${esc(LECTURERS[r.teacher].title)}</small></span><span class="verified">${check()}</span></div>`).join('')}</div></section>
   ${cvSection('ბმულები', 'links', links.length ? `<div class="list flat">${links.map(([k, l]) => `<div class="item"><span class="grow"><span class="t">${l}</span><small class="clamp">${esc(c.links[k])}</small></span></div>`).join('')}</div>` : '', 'LinkedIn, GitHub, პორტფოლიო')}
   <p class="note">${check()} ნიშნით მონიშნულს უნივერსიტეტი ადასტურებს. დანარჩენს შენ ამატებ.</p>
   <div class="grid2"><button class="btn" data-a="cvPdf" ${ui.busy.cvPdf ? 'disabled' : ''}>${ui.busy.cvPdf ? 'მზადდება' : 'ჩამოტვირთვა'}</button><button class="btn ghost" data-a="shareSheet" data-k="cv">${IC.share}გაზიარება</button></div>`;
@@ -119,7 +119,7 @@ function pdfFlow(title) {
   return f;
 }
 function cvPdfDoc(photo) {
-  const c = cvData(), sk = skills(), exp = cvExperience(), clubs = S.clubs.filter(x => x.joined), recs = S.recs.filter(r => r.status === 'approved');
+  const c = cvData(), sk = skills(), exp = cvExperience(), clubs = S.clubs.filter(x => x.joined), recs = recoDone();
   const f = pdfFlow(`${ME.name}, CV`), { pdf, M, R, font, need, para, badge, heading } = f;
   /* chips wrap across rows like the app's cv-chips */
   const chips = (items, bg) => {
@@ -193,7 +193,7 @@ function cvPdfDoc(photo) {
   });
 
   recs.forEach(r => {
-    const L = LECTURERS[r.lect];
+    const L = LECTURERS[r.teacher];
     heading(`რეკომენდაცია: ${L.name}`);
     font(9.5, 'normal', PDF_C.ink3); need(16); pdf.text(L.title, M, f.y, { baseline: 'top' }); f.y += 17;
     font(10, 'normal', PDF_C.ink2); para(r.text, M, R - M, 14.5);

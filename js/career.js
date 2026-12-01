@@ -21,24 +21,6 @@ function vInvite(id) {
   ${i.status === 'accepted' ? `<div class="card success"><span class="ok-ic big">${IC.check}</span><h3>გასაუბრება დაინიშნა</h3><p class="muted">${WD[new Date(i.slot).getDay()]}, ${fmtDate(i.slot)}, ${fmtTime(i.slot)}. ონლაინ ბმულს კომპანია გამოგიგზავნის.</p></div>`
   : `<h2>აირჩიე დრო</h2><p class="note">ნაჩვენებია მხოლოდ შენი თავისუფალი საათები.</p><div class="list">${i.slots.map(ts => `<button class="item" data-a="inviteAccept" data-id="${id}" data-v="${ts}"><span class="date-chip"><b>${new Date(ts).getDate()}</b><small>${MONTHS[new Date(ts).getMonth()].slice(0, 3)}</small></span><span class="grow"><span class="t">${WD[new Date(ts).getDay()]}, ${fmtTime(ts)}</span><small>30 წუთი, ონლაინ</small></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div><button class="btn line block" data-a="inviteDecline" data-id="${id}">უარის თქმა</button>`}`;
 }
-function vRecs() {
-  return backBar('რეკომენდაციები') + `<p class="sub">ლექტორი იღებს პროექტს შენი შედეგების მიხედვით, ასწორებს და ადასტურებს.</p>
-  ${S.recs.length ? `<div class="list">${S.recs.map(r => `<button class="item" data-a="open" data-v="rec" data-id="${r.id}"><span class="grow"><span class="t">${esc(LECTURERS[r.lect].name)}</span><small>${esc(COURSES[r.course].name)}, ${esc(r.purpose)}</small></span>${statusPill(r.status)}</button>`).join('')}</div>` : '<div class="card empty">ჯერ რეკომენდაცია არ გაქვს. მოითხოვე იმ ლექტორისგან, რომლის საგანშიც კარგი შეფასება გაქვს.</div>'}
-  <button class="btn block" data-a="open" data-v="recNew">ახალი მოთხოვნა</button>`;
-}
-function vRecNew() {
-  const opts = Object.entries(COURSES).filter(([k]) => k in S.grades);
-  return backBar('ახალი მოთხოვნა') + `<form data-f="rec" class="card"><label for="rl">ლექტორი და საგანი</label><select id="rl" name="course">${opts.map(([k, c]) => `<option value="${k}">${esc(LECTURERS[c.lect].name)}, ${esc(c.name)} (${letter(S.grades[k])})</option>`).join('')}</select>
-  <label for="rp">მიზანი</label><select id="rp" name="purpose"><option>სამსახური ან სტაჟირება</option><option>მაგისტრატურა</option><option>სტიპენდია ან გაცვლითი პროგრამა</option></select>
-  <fieldset class="choice"><legend>ვადა</legend>${[[7, '1 კვირაში'], [14, '2 კვირაში'], [30, '1 თვეში']].map(([d, l], i) => `<label><input type="radio" name="deadline" value="${d}" ${i === 1 ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
-  <label for="rn">შენიშვნა ლექტორისთვის</label><textarea id="rn" name="note" placeholder="მაგ.: რომელ პროექტზე იმუშავე, სად აგზავნი"></textarea>
-  <button class="btn block">გაგზავნა</button></form>`;
-}
-function vRec(id) {
-  const r = S.recs.find(x => x.id === id); if (!r) return backBar('რეკომენდაცია');
-  return backBar(LECTURERS[r.lect].name) + `<div class="row between"><small>${esc(COURSES[r.course].name)}, ვადა ${esc(r.deadline)}</small>${statusPill(r.status)}</div>
-  ${r.status === 'approved' ? `<div class="card"><p class="pre">${esc(r.text)}</p></div><span class="verified">${check()} დადასტურებულია ლექტორის მიერ და თანდართულია CV-ზე</span>` : '<div class="card empty">ლექტორს გაეგზავნა. დადასტურებისას შეგატყობინებთ.</div>'}`;
-}
 function vJobs() {
   const have = skills().map(s => s.name);
   return backBar('ვაკანსიები') + `<p class="sub">„ერგება ცხრილს“ ნიშნავს, რომ სამუშაო საათები ლექციებს არ ემთხვევა.</p><div class="list">${JOBS.map(j => {
@@ -93,12 +75,6 @@ async function ivStep() {
   ui.busy.iv = false; save(); render();
 }
 
-/* ---------- Recommendation letter the lecturer signs ---------- */
-function recLetter(r) {
-  const c = COURSES[r.course], g = S.grades[r.course], L = LECTURERS[c.lect];
-  return `სარეკომენდაციო წერილი\n\nწინამდებარე წერილით ვადასტურებ, რომ ${ME.name}, ${CONFIG.uniGen} სტუდენტი (${ME.program}), ჩემთან გაიარა საგანი „${c.name}“ და მიიღო შეფასება ${letter(g)} (${g} ქულა).\n\nკურსის განმავლობაში გამოირჩეოდა სისტემური მუშაობით და დამოუკიდებელი აზროვნებით. განსაკუთრებით აღსანიშნავია ${(S.skillMap[r.course] || []).slice(0, 2).join(' და ')}.\n\nგულწრფელად ვუწევ რეკომენდაციას: ${r.purpose.toLowerCase()}.\n\n${L.name}\n${L.title}, ${CONFIG.uni}`;
-}
-
 function inviteSlots() {
   const out = [];
   for (let d = 1; out.length < 3 && d < 10; d++) {
@@ -109,7 +85,7 @@ function inviteSlots() {
   return out;
 }
 
-Object.assign(SUB, { invite: vInvite, recs: vRecs, recNew: vRecNew, rec: vRec, jobs: vJobs, job: vJob, interview: vInterview, mentors: vMentors, talent: vTalent });
+Object.assign(SUB, { invite: vInvite, jobs: vJobs, job: vJob, interview: vInterview, mentors: vMentors, talent: vTalent });
 Object.assign(A, {
   jobDraft: el => jobDraft(el.dataset.id),
   jobApply: el => { const id = el.dataset.id; const ta = document.getElementById('draftText'); if (ta && S.drafts[id]) S.drafts[id].text = ta.value; S.applied[id] = Date.now(); save(); render(); toast('განაცხადი გაიგზავნა: CV + ვერიფიცირებული უნარები'); },
@@ -122,11 +98,5 @@ Object.assign(A, {
   inviteDecline: el => { const i = S.invites.find(x => x.id === el.dataset.id); i.status = 'declined'; save(); ui.stack.pop(); render(); toast('უარი გაიგზავნა'); },
 });
 Object.assign(F, {
-  rec: f => {
-    const course = f.elements.course.value, d = f.elements.deadline.value;
-    const r = { id: uid(), course, lect: COURSES[course].lect, purpose: f.elements.purpose.value, deadline: fmtDate(Date.now() + (+d || 14) * DAY), note: f.elements.note.value.trim(), status: 'requested', ts: Date.now() };
-    S.recs.unshift(r); save(); land('rec', r.id); toast(`მოთხოვნა გაეგზავნა: ${LECTURERS[r.lect].name}`);
-    later(6000, () => { r.status = 'approved'; r.text = recLetter(r); notify(`${LECTURERS[r.lect].name}-მ დაადასტურა რეკომენდაცია. თანდართულია CV-ზე.`, 'rec', r.id); });
-  },
   iv: f => { const m = f.elements.m.value.trim(); if (!m || ui.busy.iv) return; f.elements.m.value = ''; S.interview.msgs.push({ from: 'me', text: m }); save(); ivStep(); },
 });

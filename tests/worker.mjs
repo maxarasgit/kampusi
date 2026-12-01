@@ -131,6 +131,25 @@ check('attendance: only known lectures in their rooms, signed with the attendanc
   assert.equal((await call('/sign/att', { c: 'HACK', r: '204' })).status, 400);
 });
 
+check('recommendation letter: lecturer and course from the relay record, the text bound by its hash', async () => {
+  const req = { i: '0b7e3c1a-52d4-4f0e-9a6b-1c2d3e4f5a6b', l: 'L1', c: 'CS210', p: 1, o: 'ბერლინის ტექნიკური უნივერსიტეტი', h: 'RridXM5N9fK3zoLxLBjLFQ' };
+  const before = Math.floor(Date.now() / 1000);
+  const { tok } = await (await call('/sign/letter', req)).json();
+  const o = await open(tok, uni.pub);
+  assert.deepEqual({ ...o, d: 0 }, { k: 'l', i: req.i, n: 'ნინო ბერიძე', s: 'HZ-2023-0417', l: 'ლევან კაპანაძე', t: 'ასოცირებული პროფესორი', c: 'ალგორითმები და მონაცემთა სტრუქტურები', p: 1, o: req.o, h: req.h, d: 0 });
+  assert.ok(o.d >= before);
+  await assert.rejects(open(tok, att.pub), 'not valid under the attendance key');
+  const bad = patch => call('/sign/letter', { ...req, ...patch });
+  for (const patch of [{ i: 'abc' }, { l: 'L9' }, { c: 'CS305' }, { c: 'NOPE' }, { p: 5 }, { p: '1' }, { o: 'x' }, { o: ' x ბერლინი' }, { o: 'x'.repeat(81) }, { h: 'short' }, { h: '!'.repeat(22) }]) assert.equal((await bad(patch)).status, 400, JSON.stringify(patch));
+});
+check('recommendation AI features have their own fixed system prompts', async () => {
+  for (const [feature, word] of [['recoReason', 'მიზეზი'], ['recoLetter', 'სარეკომენდაციო წერილს']]) {
+    assert.equal((await call('/ai', { feature, input: 'მონაცემები' })).status, 200);
+    assert.match(seen.body.system_instruction.parts[0].text, new RegExp(word));
+    assert.equal(seen.body.contents[0].parts[0].text, 'მონაცემები');
+  }
+});
+
 let failed = 0;
 for (const [name, fn] of checks) {
   try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, '\n     ', e.message); }

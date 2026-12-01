@@ -10,6 +10,10 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
 - `gate.html` is the entrance scanner for a phone, tablet or laptop at a gate.
 - `js/idcheck.js` holds the student ID token check (`ID_CHECK`) shared by `id.html` and `gate.html`. It is not part of the app's script stack and loads after `js/ai.js`, for `RELAY`. The signed ID token carries only the photo hash `h`; the photo is a small JPEG kept by the relay in KV and checked against `h` by `ID_CHECK.photo()`.
 - `lecturer.html` is the lecturer's attendance screen for a laptop or projector. Its QR changes every 10 seconds.
+- `teacher.html` is the lecturer's screen for recommendation requests. A lecturer signs in with an access code, accepts or declines, edits the AI draft and signs the letter.
+- `letter.html` is the public recommendation letter check, opened from the letter QR. It checks the signature and the stored text.
+- `supabase/reco.sql` creates the recommendation tables and functions. Run it once in the Supabase SQL Editor; `supabase/README.md` has the steps.
+- `js/config.js` holds the Supabase project URL and anon key (`SUPABASE`). `js/recoapi.js` holds `RECO`, the recommendation code shared by `index.html`, `teacher.html` and `letter.html`: the Supabase calls, the text hash and the letter template. It loads after `js/config.js` and `js/ai.js`. While `SUPABASE.url` is empty, the app answers recommendation requests with a simulated lecturer behind the same calls.
 - `vendor/` holds the bundled libraries: qrcode, jsQR and jspdf. Load anything not needed at startup with `loadLib()`.
 
 ## Non-negotiable rules

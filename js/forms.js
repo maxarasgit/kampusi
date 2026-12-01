@@ -64,11 +64,6 @@ const appLetterDraft = a => {
   const sk = skills().slice(0, 4).map(s => s.name).join(', '), act = appActivities();
   return `პატივცემულო კომისიავ,\n\nმე ვარ ${ME.name}, ${CONFIG.uniGen} ${ME.year.replace(/ი$/, 'ის')} სტუდენტი, პროგრამა „${ME.program.replace(/ \(.+\)/, '')}“. განაცხადს ვაგზავნი პროგრამაზე „${a.name}“, ${a.when}.\n\nჩემი GPA არის ${gpa().toFixed(2)}, დაგროვილი მაქვს ${credits()} ECTS კრედიტი. საუკეთესო შედეგები მაქვს საგნებში: ${appBest()}. უნივერსიტეტმა დამიდასტურა უნარები: ${sk}.\n\nინგლისურის ${appEnglish() || 'B2'} დონე მაძლევს საშუალებას, სწავლა მასპინძელ უნივერსიტეტში წარმატებით გავიარო.${act ? ` ჩართული ვარ აქტივობებში: ${act}.` : ''}\n\nეს სემესტრი საშუალებას მომცემს, ცოდნა საერთაშორისო გარემოში გავაღრმავო და დაბრუნების შემდეგ თანაკურსელებს გავუზიარო.\n\nპატივისცემით,\n${ME.name}`;
 };
-async function appTypeInto(el, text) {
-  if (reduceMotion()) { el.value = text; return; }
-  for (let n = 0; n < text.length && el.isConnected; n += 6) { el.value = text.slice(0, n); await new Promise(r => setTimeout(r, 16)); }
-  if (el.isConnected) el.value = text;
-}
 async function appLetter(id) {
   if (ui.busy.appLetter) return;
   appCollect(id);
@@ -76,7 +71,7 @@ async function appLetter(id) {
   ui.busy.appLetter = true; st.letter = ''; render();
   let updates = 0;
   const text = await ai('abroadLetter', `პროგრამა: ${a.name}, ${a.host}, ${a.when}.\nსტუდენტი:\n${cvText()}\nინგლისური: ${appEnglish() || 'B2'}, ECTS: ${credits()}, საუკეთესო შედეგები: ${appBest()}`, () => appLetterDraft(a), t => { updates++; if (box()) box().value = t; });
-  if (updates <= 1 && box()) { box().value = ''; await new Promise(r => setTimeout(r, 500)); if (box()) await appTypeInto(box(), text); }
+  if (updates <= 1 && box()) { box().value = ''; await new Promise(r => setTimeout(r, 500)); if (box()) await typeInto(box(), text); }
   st.letter = text; ui.busy.appLetter = false; save(); render();
 }
 /* fields fill one after another from the student's data; the student's own entries are never touched */
@@ -119,7 +114,7 @@ function vAppForm(id) {
 
 /* ---------- PDF ---------- */
 function appPdfDoc(id) {
-  const a = ABROAD.find(x => x.id === id), st = appSt(id), transcript = S.certs.find(c => c.id === st.transcript), recs = S.recs.filter(r => r.status === 'approved');
+  const a = ABROAD.find(x => x.id === id), st = appSt(id), transcript = S.certs.find(c => c.id === st.transcript), recs = recoDone();
   const f = pdfFlow(`${a.name}, განაცხადი`), { pdf, M, R, font, need, para, badge, heading } = f, VX = M + 160;
   const row = (label, value, verified) => {
     font(10.5); const lines = pdf.splitTextToSize(value, R - VX);
@@ -141,7 +136,7 @@ function appPdfDoc(id) {
   if (transcript || recs.length) {
     heading('დანართები');
     if (transcript) row('ტრანსკრიპტი', `ინგლისური ნიშნების ამონაწერი, კოდი ${transcript.code}`, true);
-    recs.forEach(r => row('რეკომენდაცია', `${LECTURERS[r.lect].name}, ${LECTURERS[r.lect].title}`, true));
+    recs.forEach(r => row('რეკომენდაცია', `${LECTURERS[r.teacher].name}, ${LECTURERS[r.teacher].title}`, true));
   }
   heading('სამოტივაციო წერილი'); font(10.5, 'normal', PDF_C.ink); para(st.letter, M, R - M, 15.5);
   need(80); f.y += 40;
