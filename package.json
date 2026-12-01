@@ -1,6 +1,6 @@
 {
   "name": "kampusi",
   "private": true,
-  "scripts": { "test": "node tests/smoke.js index.html" },
+  "scripts": { "test": "node tests/smoke.js index.html", "test:worker": "node tests/worker.mjs" },
   "devDependencies": { "jsdom": "^24.0.0" }
 }

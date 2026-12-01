@@ -31,7 +31,7 @@ Georgian student super app for the EduCreathon pitch. Phone-first web app, hoste
   - `TABS` holds the five tabs and `SUB` holds the sub-screens;
   - `go(v, id)` pushes a screen and `land(v, id)` sets a tab and screen;
   - the service tiles are registered in `SVC`.
-- Signing uses WebCrypto ECDSA P-256 through `signToken()` and `verifyToken()`. Public pages verify with the public key only.
+- The relay in `worker/` signs with ECDSA P-256; the site holds only the public keys and checks tokens with `verifyToken()`. `js/ai.js` holds the relay address and `relay()`, which `ai()`, the student ID, certificates and `lecturer.html` share.
 
 ## Verify before you report
 

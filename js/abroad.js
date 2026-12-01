@@ -17,7 +17,7 @@ function vAbroadItem(id) {
   <div class="card"><small>დაფინანსება</small><b>${esc(a.fund)}</b>${a.deadline ? `<div class="row between divider"><small class="nowrap">განაცხადის ვადა</small><b>${fmtDate(a.deadline)}, ${left(a.deadline)}</b></div>` : ''}</div>
   <h2>მოთხოვნები</h2><div class="list">${a.req.map(([l, fn]) => `<div class="item">${ruleMark(fn())}<span class="grow"><span class="t">${esc(l)}</span></span></div>`).join('')}</div>
   ${ok ? `<h2>მომზადება<span class="count ok">${done}/3</span></h2><div class="list">${steps.map(([k, t, sub, btn]) => `<div class="item"><span class="tick${(k === 'transcript' && st.transcript) || (k === 'letter' && st.letter) || (k === 'rec' && recAsked) ? ' on' : ''}">${IC.check}</span><span class="grow"><span class="t">${t}</span><small>${sub}</small></span>${btn}</div>`).join('')}</div>
-  ${st.letterText !== undefined && !st.letter ? `<div class="card"><div class="row between"><h3>სამოტივაციო წერილი</h3>${aiTag(st.letterAi)}</div><textarea id="abroadLetter" class="tall">${esc(st.letterText)}</textarea><button class="btn block" data-a="abroadLetterSave" data-id="${id}">შენახვა</button></div>` : ''}
+  ${st.letterText !== undefined && !st.letter ? `<div class="card"><div class="row between"><h3>სამოტივაციო წერილი</h3>${aiTag()}</div><textarea id="abroadLetter" class="tall">${esc(st.letterText)}</textarea><button class="btn block" data-a="abroadLetterSave" data-id="${id}">შენახვა</button></div>` : ''}
   <button class="btn block" data-a="abroadSubmit" data-id="${id}" ${done < 3 || st.submitted ? 'disabled' : ''}>${st.submitted ? (st.nominated ? 'ნომინირებული ხარ' : 'განაცხადი გაგზავნილია') : done < 3 ? `დარჩა ${3 - done} ნაბიჯი` : 'განაცხადის გაგზავნა'}</button>`
   : `<div class="card insight"><b>როდის შეგიძლია</b><p>განაცხადი ბაკალავრიატის დასრულების შემდეგ გაიხსნება. კამპუსი შეგახსენებს და დოკუმენტებს წინასწარ მოამზადებს.</p></div>${a.url ? `<a class="btn ghost block" href="${esc(a.url)}" target="_blank" rel="noopener">ოფიციალური გვერდი</a>` : ''}<button class="btn block" data-a="remind" data-id="${id}">${S.remind[id] ? 'შეხსენება ჩართულია' : 'შემახსენე'}</button>`}`;
 }
@@ -25,9 +25,8 @@ async function abroadLetter(id) {
   const a = ABROAD.find(x => x.id === id), st = S.abroad[id]; if (ui.busy.letter) return;
   ui.busy.letter = true; render();
   const fallback = () => `პატივცემულო შერჩევის კომისიავ,\n\nმე ვარ ${ME.name}, ${CONFIG.uniGen} ${ME.program}-ის ${ME.year}-ის სტუდენტი. მინდა გაცვლითი სემესტრი გავიარო პროგრამით „${a.name}“.\n\nუნივერსიტეტის მიერ დადასტურებული უნარები მაქვს: ${skills().slice(0, 4).map(s => s.name).join(', ')}. ეს სემესტრი საშუალებას მომცემს, ეს ცოდნა საერთაშორისო გარემოში გავაღრმავო და დაბრუნების შემდეგ თანაკურსელებს გავუზიარო.\n\nპატივისცემით,\n${ME.name}`;
-  const r = await ask(`დაწერე სამოტივაციო წერილი ქართულად (დაახლოებით 150 სიტყვა) გაცვლითი პროგრამისთვის. გამოიყენე მხოლოდ ეს ფაქტები, არაფერი გამოიგონო. არ გამოიყენო ტირე. დააბრუნე მხოლოდ წერილის ტექსტი.
-პროგრამა: ${a.name}, ${a.host}, ${a.when}.\nსტუდენტი:\n${cvText()}`, fallback);
-  st.letterText = r.text; st.letterAi = r.ai; ui.busy.letter = false; save(); render();
+  st.letterText = await ai('abroadLetter', `პროგრამა: ${a.name}, ${a.host}, ${a.when}.\nსტუდენტი:\n${cvText()}`, fallback);
+  ui.busy.letter = false; save(); render();
 }
 
 Object.assign(SUB, { abroad: vAbroad, abroadItem: vAbroadItem });
@@ -36,7 +35,7 @@ Object.assign(A, {
   abroadTranscript: el => {
     const st = S.abroad[el.dataset.id];
     const c = { id: uid(), type: 'grades', typeName: 'ნიშნების ამონაწერი (ტრანსკრიპტი)', purpose: 'Erasmus+ განაცხადისთვის', lang: 'ინგლისური', code: `${CONFIG.uniShort}-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`, ts: Date.now(), status: 'ready', opened: true };
-    S.certs.unshift(c); st.transcript = c.id; save(); render(); toast('ინგლისური ტრანსკრიპტი მზადაა');
+    S.certs.unshift(c); certToken(c); st.transcript = c.id; save(); render(); toast('ინგლისური ტრანსკრიპტი მზადაა');
   },
   abroadLetter: el => abroadLetter(el.dataset.id),
   abroadLetterSave: el => { const st = S.abroad[el.dataset.id]; st.letterText = document.getElementById('abroadLetter').value; st.letter = true; save(); render(); toast('წერილი შენახულია'); },

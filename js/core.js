@@ -99,18 +99,9 @@ const unreadNotifs = () => S.notifs.filter(n => !n.read).length;
 const jobFits = j => !j.slots.length || j.slots.every(js => !mySlots().some(s => overlap(s, js)));
 
 /* ---------- Capabilities (Claude runtime) ---------- */
-let samplePromise = null, downloadsPromise = null;
+let downloadsPromise = null;
 const cap = name => { try { return window.claude && typeof window.claude.use === 'function' ? window.claude.use(name).catch(() => null) : Promise.resolve(null); } catch { return Promise.resolve(null); } };
-const getSample = () => (samplePromise ||= cap('sample'));
 const getDownloads = () => (downloadsPromise ||= cap('downloads'));
-/* model text uses the app's punctuation: no em dashes */
-const tidy = t => t.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-დან $2-მდე').replace(/\s+[–—-]\s+|\s*[–—]\s*/g, ', ').replace(/,\s*([.,])/g, '$1');
-async function ask(input, fallback, opts = {}) {
-  const sample = await getSample();
-  if (!sample) return { text: fallback(), ai: false };
-  try { const r = await sample(input, { modelTier: 'quick', cache: false, ...opts }); return { text: tidy((r && r.text || '').trim()) || fallback(), ai: true }; }
-  catch (e) { return { text: fallback(), ai: false, err: e && e.code }; }
-}
 const parseJSON = t => { try { const m = String(t).match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; } catch { return null; } };
 async function saveFile(filename, data) {
   const dl = await getDownloads();
@@ -152,7 +143,7 @@ function gigCell(g) {
   return `<button class="cell" data-a="open" data-v="gig" data-id="${g.id}"><span class="ic">${IC.career}</span><span class="grow"><b>${esc(g.title)}</b><small>${esc(g.dept)}</small><small class="st ${note[0]}">${note[1]}</small></span><span class="trail"><b>${g.rate} ₾</b><small>საათში</small></span><span class="chev" aria-hidden="true">›</span></button>`;
 }
 const statusPill = s => ({ sent: '<span class="pill blue">გაგზავნილი</span>', review: '<span class="pill warn">განხილვაში</span>', approved: '<span class="pill ok">დადასტურდა</span>', rejected: '<span class="pill red">უარყოფილი</span>', processing: '<span class="pill warn">მზადდება</span>', ready: '<span class="pill ok">მზადაა</span>', requested: '<span class="pill warn">მოთხოვნილია</span>' }[s] || '');
-const aiTag = (on = true) => on ? `<span class="ai-tag">${IC.ai} AI</span>` : '';
+const aiTag = () => `<span class="ai-tag">${IC.ai} AI</span>`;
 const typing = () => '<div class="typing" aria-label="იწერება"><i></i><i></i><i></i></div>';
 const check = () => IC.check.replace('<svg', '<svg width="14" height="14"');
 
@@ -287,25 +278,19 @@ function openSheet(html) { const s = document.getElementById('sheet'); if (!s.in
 function closeSheet() { const s = document.getElementById('sheet'); if (!s.innerHTML) return; s.innerHTML = ''; sheetReturn?.focus?.({ preventScroll: true }); sheetReturn = null; }
 
 
-/* ---------- Signatures: certificates, the student ID and attendance codes are signed, any phone can check them ---------- */
-/* demo keys: in production the university server signs and the private key never reaches a phone */
-const UNI_KEY = {"kty": "EC", "crv": "P-256", "x": "16kua_i0cjsIxh5Obf77MM9hOFwG7G4eNOUwiHEibS0", "y": "EYK4R02_2M-HHUemreNYhomiJs0xIAfu_kV0SiHPUEs", "d": "8y8_JA6IvakrVkDq_9ytKnrPxUuAE253whr_g7ZHF08"};
-const ATT_PUB = {"kty": "EC", "crv": "P-256", "x": "g5ZY1yr9FRL6NmEOL2IknJBYQpl9BvRXxHMw882tO2E", "y": "IxrKvr-S48vA8yyNK1tvHLcosxDxTqsHdQJ5xOBfV8g"};
+/* ---------- Signatures: the relay signs certificates, the student ID and attendance codes, any phone can check them ---------- */
+/* public keys only: the private keys live in the Worker as secrets (worker/keys.mjs makes new ones) */
+const UNI_PUB = {"kty": "EC", "crv": "P-256", "x": "vpDxiTYykVkmeWkAIqL_six6XwGxaUglgq4KikYgPQk", "y": "_17zhFZ-dvT1iENFZO19GzHvC60_hsHvxevpfQFB2Q0"};
+const ATT_PUB = {"kty": "EC", "crv": "P-256", "x": "eG73yiBansyOFwT0kxZetyEa9NZdiy-fWHlGggRXb7Q", "y": "54Ge2k29KfNAfplfOv6rzvKPzNxiPHemFgrHAC9bqoY"};
 const PUBLIC_BASE = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:' ? new URL('.', location.href).href : 'https://maxarasgit.github.io/kampusi/';
 const b64u = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const keyCache = {};
-const canSign = () => !!(window.crypto && crypto.subtle);
-async function ecKey(jwk, use) { const id = jwk.x + use; return keyCache[id] ||= crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [use]); }
-async function signToken(obj, extra) {
-  const data = new TextEncoder().encode(JSON.stringify(obj));
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await ecKey(UNI_KEY, 'sign'), data));
-  return `${b64u(data)}.${b64u(sig)}${extra ? `.${extra}` : ''}`;
-}
+const canVerify = () => !!(window.crypto && crypto.subtle);
 async function verifyToken(token, jwk) {
   try {
     const [p, s] = token.split('.'), data = unb64u(p);
-    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await ecKey(jwk, 'verify'), unb64u(s), data);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await (keyCache[jwk.x] ||= crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])), unb64u(s), data);
     return ok ? JSON.parse(new TextDecoder().decode(data)) : null;
   } catch { return null; }
 }

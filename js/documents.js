@@ -32,16 +32,20 @@ function wrapText(ctx, text, x, y, maxW, lh) {
   for (const word of text.split(' ')) { const test = line ? line + ' ' + word : word; if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, x, y); line = word; y += lh; } else line = test; }
   if (line) ctx.fillText(line, x, y); return y + lh;
 }
+/* the relay signs a certificate once, on issue; offline, it is signed the next time it opens and shows its number until then */
+const certSigning = new Set();
 async function certToken(c) {
-  if (c.tok || !canSign()) return c.tok;
-  const d = Math.floor(c.ts / 1000), u = PURPOSES.indexOf(c.purpose);
-  c.tok = await signToken({ k: 'c', i: c.code, t: CERT_TYPES.findIndex(t => t.id === c.type), u, ...(u < 0 ? { ut: c.purpose } : {}), l: c.lang === 'ინგლისური' ? 1 : 0, n: ME.name, s: ME.id, p: ME.program.replace(/ \(.+\)/, ''), y: ME.year, d, x: d + 90 * 86400 });
-  save(); return c.tok;
+  if (c.tok || certSigning.has(c.id)) return;
+  certSigning.add(c.id);
+  const u = PURPOSES.indexOf(c.purpose);
+  try { c.tok = (await relay('/sign/cert', { i: c.code, t: CERT_TYPES.findIndex(t => t.id === c.type), u, ...(u < 0 ? { ut: c.purpose } : {}), l: c.lang === 'ინგლისური' ? 1 : 0 })).tok; save(); render(); }
+  catch { /* offline or refused: stays unsigned for now */ }
+  certSigning.delete(c.id);
 }
 const certUrl = c => c.tok ? `${PUBLIC_BASE}verify.html#${c.tok}` : '';
 async function drawCert(id) {
   const c = S.certs.find(x => x.id === id), cv = document.getElementById('certCanvas'); if (!c || !cv) return;
-  if (!c.tok) { await certToken(c); if (c.tok) { render(); return; } }
+  certToken(c);
   try { await Promise.all(['400', '600'].map(w => document.fonts.load(`${w} 32px "Google Sans"`, 'ცნობა ₾ №'))); } catch { /* canvas falls back to the system font */ }
   const x = cv.getContext('2d'), W = cv.width, F = '"Google Sans",sans-serif';
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, cv.height);
@@ -134,7 +138,7 @@ Object.assign(F, {
   cert: f => {
     const type = CERT_TYPES.find(t => t.id === f.elements.type.value);
     const c = { id: uid(), type: type.id, typeName: type.name, purpose: f.elements.purpose.value, lang: f.elements.lang.value, code: `${CONFIG.uniShort}-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`, ts: Date.now(), status: 'processing' };
-    S.certs.unshift(c); save(); land('cert', c.id);
+    S.certs.unshift(c); certToken(c); save(); land('cert', c.id);
     later(2200, () => { c.status = 'ready'; notify(`${c.typeName} მზადაა`, 'cert', c.id); celebrate(); });
   },
   app: f => {

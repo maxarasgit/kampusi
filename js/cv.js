@@ -82,8 +82,9 @@ Object.assign(A, {
   cvQuickSkill: el => { if (!S.cv.skills.includes(el.dataset.v)) S.cv.skills.push(el.dataset.v); save(); render(); cvEditSheet('skills'); },
   cvAboutAI: async () => {
     ui.busy.cvAbout = true; cvEditSheet('about');
-    const r = await ask(`დაწერე სტუდენტის CV-ს „ჩემ შესახებ“ ნაწილი ქართულად, პირველ პირში, 3 წინადადებით, ტირეების გარეშე. მონაცემები: ${ME.program}, ${ME.year}, ${CONFIG.uni}, GPA ${gpa().toFixed(2)}, დადასტურებული უნარები: ${skills().map(s => s.name).join(', ')}, საკუთარი უნარები: ${S.cv.skills.join(', ') || 'არ არის'}, აქტივობები: ${S.clubs.filter(x => x.joined).map(x => x.name).join(', ')}, მოხალისეობა ${S.vol} საათი. მხოლოდ ტექსტი დააბრუნე.`, cvAboutFallback);
-    ui.busy.cvAbout = false; cvEditSheet('about'); const ta = document.querySelector('#sheet textarea[name=v]'); if (ta) ta.value = r.text;
+    const fill = t => { const ta = document.querySelector('#sheet textarea[name=v]'); if (ta) ta.value = t; };
+    const text = await ai('cvAbout', `მონაცემები: ${ME.program}, ${ME.year}, ${CONFIG.uni}, GPA ${gpa().toFixed(2)}, დადასტურებული უნარები: ${skills().map(s => s.name).join(', ')}, საკუთარი უნარები: ${S.cv.skills.join(', ') || 'არ არის'}, აქტივობები: ${S.clubs.filter(x => x.joined).map(x => x.name).join(', ')}, მოხალისეობა ${S.vol} საათი.`, cvAboutFallback, fill);
+    ui.busy.cvAbout = false; cvEditSheet('about'); fill(text);
   },
 });
 Object.assign(F, {
