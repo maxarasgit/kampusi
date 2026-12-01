@@ -271,6 +271,8 @@ function seed() {
       { id: 'e9', uni: 'BS', type: 'კარიერა', title: 'კონფერენცია: პირველი სამსახური ტექში', ts: at(11, 12), place: 'საკონფერენციო დარბაზი', xp: 40, price: 10, rsvp: false, done: false }
     ],
     attended: {}, attLog: [], streak: { count: 6, best: 9, weekly: 3 },
+    lectures: [],
+    lecDraft: { c: '', title: '', text: '' },
     tutor: { CS301: { known: { 0: true, 1: true, 2: true }, picks: { 0: 0, 1: 1 }, qa: [], done: { 0: true } }, CS305: { known: { 0: true, 1: true }, picks: {}, qa: [], done: {} }, ENG202: { known: { 0: true }, picks: { 0: 1 }, qa: [], done: {} } },
     money: { earned: 160, saved: 38 },
     gigs: {}, funds: {},

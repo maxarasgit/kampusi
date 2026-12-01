@@ -57,7 +57,7 @@ function vStudy() {
   <button class="card link" data-a="open" data-v="grades"><div class="stat-row"><div><small>GPA</small><div class="stat">${g.toFixed(2)}</div></div><div><small>კრედიტი</small><div class="stat">${cr}<span class="stat-of">/240</span></div></div></div>
   <div class="bar"><i style="width:${Math.round(cr / 240 * 100)}%"></i></div>
   <div class="row between"><small>${g < 3.5 ? `სტიპენდიამდე (3.5) გაკლია ${(3.5 - g).toFixed(2)}` : 'სტიპენდიის ზღვარი დაკმაყოფილებულია'}</small><span class="chev" aria-hidden="true">›</span></div></button>
-  ${svcGrid(['calendar', 'exams', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad'], {}, 'სწავლის სერვისები')}
+  ${svcGrid(['calendar', 'exams', 'copilot', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad'], {}, 'სწავლის სერვისები')}
   <h2>ამ სემესტრის საგნები</h2><div class="list">${cur.map(([k, c]) => {
     const abs = S.absences[k] || 0, rd = readiness(k);
     return `<button class="item" data-a="open" data-v="course" data-id="${k}"><span class="ring" style="--p:${rd}" aria-label="მზადყოფნა ${rd}%"><b>${rd}<i>%</i></b></span><span class="grow"><span class="t">${esc(c.short || c.name)}</span><small>${esc(LECTURERS[c.lect].name)}${abs >= 4 ? `, <span class="warn-text">${abs} გაცდენა</span>` : ''}</small></span><span class="score"><span>${S.midterms[k]}<small>/30</small></span><small class="score-lbl">შუალედური</small></span><span class="chev" aria-hidden="true">›</span></button>`;
@@ -104,7 +104,7 @@ function vNews() {
   return backBar('სიახლეები') + `<p class="sub">უნივერსიტეტის განცხადებები. AI ამოკლებს, სრული ტექსტი ერთი შეხებით იხსნება.</p><div class="list">${S.feed.map(f => `<details class="item news"><summary><span class="row between"><small>${esc(f.from)}</small><small>${fmtDate(f.ts)}</small></span><span class="feed-ai">${esc(f.ai)}</span><span class="ai-tag">${IC.ai} AI-ის შეჯამება, შეეხე სრულ ტექსტს</span></summary><p class="news-body"><b>${esc(f.title)}.</b> ${esc(f.body)}</p></details>`).join('')}</div>`;
 }
 function scEditSheet() {
-  const groups = [['სწავლა', ['calendar', 'exams', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad']], ['კარიერა', ['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recs']], ['ფინანსები', ['work', 'funds', 'pay']], ['კამპუსი', ['events', 'canteen', 'community', 'clubs', 'rewards', 'news']], ['სხვა', ['chat', 'ai', 'inbox', 'profile']]];
+  const groups = [['სწავლა', ['calendar', 'exams', 'copilot', 'wallet', 'scan', 'grades', 'swap', 'electives', 'abroad']], ['კარიერა', ['jobs', 'challenges', 'cv', 'interview', 'mentors', 'recs']], ['ფინანსები', ['work', 'funds', 'pay']], ['კამპუსი', ['events', 'canteen', 'community', 'clubs', 'rewards', 'news']], ['სხვა', ['chat', 'ai', 'inbox', 'profile']]];
   openSheet(`<div class="row between"><h3>სწრაფი წვდომა</h3><span class="pill${S.shortcuts.length === SHORTCUT_MAX ? ' blue' : ''}">${S.shortcuts.length}/${SHORTCUT_MAX}</span></div><p class="muted">აირჩიე ${SHORTCUT_MAX} სერვისი დღეს გვერდისთვის.</p>
   ${groups.map(([g, keys]) => `<small class="pick-h">${g}</small><div class="sc-pick">${keys.map(k => { const on = S.shortcuts.includes(k); return `<button class="chip${on ? ' on' : ''}" data-a="scToggle" data-v="${k}" aria-pressed="${on}">${SVC[k][1]}</button>`; }).join('')}</div>`).join('')}
   <button class="btn block" data-a="closeSheet">მზადაა</button>`);

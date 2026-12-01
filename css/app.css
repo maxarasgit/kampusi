@@ -194,7 +194,7 @@ div.item{cursor:default}
 /* buttons, forms */
 .btn{min-height:50px;border:0;border-radius:var(--r);padding:0 var(--pad);background:var(--ink);color:var(--surface);font-weight:600;font-size:var(--t-md);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);text-decoration:none;text-align:center;line-height:1.25}
 .btn:active{opacity:.85}
-.btn svg{width:20px;height:20px}
+.btn svg{width:20px;height:20px;flex:none}
 .btn.block{width:100%;display:flex}
 .btn.ghost{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .btn.line{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
@@ -368,6 +368,11 @@ h2 .count.ok{background:var(--ok)}
 .opts{display:flex;flex-direction:column;gap:var(--s2)}
 .opt{border:0;border-radius:var(--r-sm);background:var(--fill);padding:var(--s3) 14px;text-align:left;cursor:pointer;font:inherit;color:inherit;line-height:1.4}
 .opt.right{background:var(--ok-soft);color:var(--ok);font-weight:500}.opt.wrong{background:var(--alert-soft);color:var(--alert)}.opt:disabled{cursor:default}
+/* lecture copilot: recorder and plain paragraphs */
+.rec{display:flex;align-items:center;gap:var(--s3);min-height:50px;padding:0 6px 0 14px;border-radius:var(--r-sm);background:var(--alert-soft);color:var(--alert);font-weight:500}
+.rec i{width:10px;height:10px;border-radius:50%;background:var(--alert);animation:pulse 1.2s infinite;flex:none}.rec b{font-variant-numeric:tabular-nums}
+.rec-live{margin:0;min-height:1.5em;color:var(--ink-3);font-size:var(--t-sm);line-height:1.5}
+.lec-p{display:block;line-height:1.5;overflow-wrap:break-word}
 .explain{font-size:var(--t-sm);color:var(--ink-2)}
 .qa{display:flex;flex-direction:column;gap:4px}
 .composer.inline{position:static;padding:0;background:none}
